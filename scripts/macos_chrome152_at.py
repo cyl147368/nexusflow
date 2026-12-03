@@ -34,9 +34,6 @@ from mail_providers.icloud_relay import ICloudRelayProvider  # noqa: E402
 from webui import external_tokens, plus_check, token_refresh  # noqa: E402
 
 
-DEFAULT_CHROME = Path(
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-)
 MAC_CHROME_152_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -98,6 +95,65 @@ def chrome_version(chrome: Path) -> str:
         stderr=subprocess.STDOUT,
         timeout=15,
     ).strip()
+
+
+def chrome_candidates(home: Path | None = None) -> list[Path]:
+    home = home or Path.home()
+    return [
+        Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        Path(
+            "/Applications/Google Chrome for Testing.app/Contents/MacOS/"
+            "Google Chrome for Testing"
+        ),
+        home / (
+            "Applications/Google Chrome for Testing.app/Contents/MacOS/"
+            "Google Chrome for Testing"
+        ),
+        home / (
+            "Downloads/chrome-mac-arm64/Google Chrome for Testing.app/"
+            "Contents/MacOS/Google Chrome for Testing"
+        ),
+        home / (
+            "Downloads/chrome-mac-x64/Google Chrome for Testing.app/"
+            "Contents/MacOS/Google Chrome for Testing"
+        ),
+        home / (
+            "Downloads/Google Chrome for Testing.app/Contents/MacOS/"
+            "Google Chrome for Testing"
+        ),
+    ]
+
+
+def find_chrome(major: int, explicit: str = "") -> tuple[Path, str]:
+    candidates = (
+        [Path(explicit).expanduser().resolve()]
+        if explicit
+        else chrome_candidates()
+    )
+    found = []
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        try:
+            version = chrome_version(candidate)
+        except Exception:
+            continue
+        found.append((candidate, version))
+        match = re.search(r"(\d+)\.", version)
+        if match and int(match.group(1)) == major:
+            return candidate, version
+    if found:
+        versions = ", ".join(
+            f"{path} ({version})"
+            for path, version in found
+        )
+        raise RuntimeError(
+            f"没有找到 Chrome {major}；检测到: {versions}"
+        )
+    raise RuntimeError(
+        f"没有找到 Chrome {major}。请下载 Chrome for Testing 152 "
+        "并解压到 Downloads，或使用 --chrome 指定可执行文件。"
+    )
 
 
 def make_mail_provider(account: AccountInput, timeout: int):
@@ -426,8 +482,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--chrome",
-        default=str(DEFAULT_CHROME),
-        help="Google Chrome 可执行文件",
+        default="",
+        help="Chrome 可执行文件；留空自动扫描系统中的 Chrome 152",
     )
     parser.add_argument(
         "--chrome-major",
@@ -480,18 +536,13 @@ def main() -> int:
         print("此批量浏览器登录只能在 macOS 运行。", file=sys.stderr)
         return 2
 
-    chrome = Path(args.chrome).expanduser().resolve()
-    if not chrome.is_file():
-        print(f"找不到 Chrome: {chrome}", file=sys.stderr)
-        return 2
-    version = chrome_version(chrome)
-    match = re.search(r"(\d+)\.", version)
-    major = int(match.group(1)) if match else 0
-    if major != args.chrome_major:
-        print(
-            f"需要 Chrome {args.chrome_major}，当前为 {version}",
-            file=sys.stderr,
+    try:
+        chrome, version = find_chrome(
+            args.chrome_major,
+            args.chrome,
         )
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
 
     accounts_path = Path(args.accounts).expanduser().resolve()

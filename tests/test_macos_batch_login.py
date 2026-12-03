@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts import macos_chrome152_at
 
@@ -74,6 +75,23 @@ class MacOSBatchLoginTest(unittest.TestCase):
         self.assertEqual(loaded["plus@example.com"], rows["plus@example.com"])
         self.assertIn("plus@example.com", plus_text)
         self.assertNotIn("free@example.com", plus_text)
+
+    def test_explicit_chrome_152_is_selected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            chrome = Path(directory) / "Google Chrome for Testing"
+            chrome.write_text("", encoding="utf-8")
+            with patch.object(
+                macos_chrome152_at,
+                "chrome_version",
+                return_value="Google Chrome for Testing 152.0.7977.82",
+            ):
+                selected, version = macos_chrome152_at.find_chrome(
+                    152,
+                    str(chrome),
+                )
+
+        self.assertEqual(selected, chrome.resolve())
+        self.assertIn("152.", version)
 
 
 if __name__ == "__main__":
