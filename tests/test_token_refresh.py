@@ -135,11 +135,46 @@ class TokenRefreshTest(unittest.TestCase):
         )
         self.assertEqual(
             flow.init_kwargs["env_overrides"]["OTP_MAX_DELIVERIES"],
-            "1",
+            "3",
         )
         kwargs = update_tokens.call_args.kwargs
         self.assertEqual(kwargs["access_token"], "fresh-at")
         self.assertEqual(kwargs["session_token"], "fresh-st")
         self.assertEqual(kwargs["cookie_header"], "oai-did=device")
         self.assertEqual(kwargs["method"], "password_relogin")
+
+    def test_relogin_result_is_cached_to_prevent_duplicate_otp(self):
+        expected = {
+            "ok": True,
+            "email": "cached-relogin@example.com",
+            "status": "success",
+        }
+        with patch.object(
+            token_refresh,
+            "_relogin_registered_account",
+            return_value=expected,
+        ) as relogin:
+            first = token_refresh.relogin_registered_account(
+                "cached-relogin@example.com"
+            )
+            second = token_refresh.relogin_registered_account(
+                "cached-relogin@example.com"
+            )
+
+        self.assertTrue(first["ok"])
+        self.assertTrue(second["ok"])
+        self.assertTrue(second["cached"])
+        relogin.assert_called_once()
+
+    def test_relogin_rejects_parallel_login_for_same_email(self):
+        email = "parallel-relogin@example.com"
+        lock = token_refresh._relogin_lock(email)
+        lock.acquire()
+        try:
+            result = token_refresh.relogin_registered_account(email)
+        finally:
+            lock.release()
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "relogin_in_progress")
 

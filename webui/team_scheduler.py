@@ -9,6 +9,10 @@ import time
 from typing import Callable, Optional
 
 from . import db
+from .scheduler_coordinator import (
+    release_check_cycle,
+    try_acquire_check_cycle,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +253,13 @@ class TeamScheduler:
     def _run_cycle(self) -> dict:
         if self._running or self._runner is None:
             return {"ok": False, "message": "Team 定时检测已在运行"}
+        if not try_acquire_check_cycle():
+            db.set_setting("team_schedule_next_at", str(time.time() + 600))
+            return {
+                "ok": True,
+                "deferred": True,
+                "message": "Plus 检测正在运行，Team 检测延后 10 分钟",
+            }
         self._running = True
         cfg = get_schedule_config()
         db.set_setting("team_schedule_last_started_at", str(time.time()))
@@ -384,10 +395,13 @@ class TeamScheduler:
             return {"ok": False, "error": self._last_error, **counts}
         finally:
             self._running = False
-            db.set_setting(
-                "team_schedule_last_finished_at",
-                str(time.time()),
-            )
+            try:
+                db.set_setting(
+                    "team_schedule_last_finished_at",
+                    str(time.time()),
+                )
+            finally:
+                release_check_cycle()
 
 
 CONTROLLER = TeamScheduler()

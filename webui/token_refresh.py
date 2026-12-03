@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from typing import Optional
 
@@ -24,6 +25,39 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/152.0.0.0 Safari/537.36"
 )
+
+_RELOGIN_LOCKS: dict[str, threading.Lock] = {}
+_RELOGIN_CACHE: dict[str, tuple[float, dict]] = {}
+_RELOGIN_GUARD = threading.Lock()
+RELOGIN_SUCCESS_CACHE_SECONDS = 300
+RELOGIN_FAILURE_CACHE_SECONDS = 900
+
+
+def _relogin_lock(email: str) -> threading.Lock:
+    with _RELOGIN_GUARD:
+        return _RELOGIN_LOCKS.setdefault(email, threading.Lock())
+
+
+def _cached_relogin_result(email: str) -> Optional[dict]:
+    with _RELOGIN_GUARD:
+        cached = _RELOGIN_CACHE.get(email)
+        if not cached:
+            return None
+        expires_at, result = cached
+        if expires_at <= time.time():
+            _RELOGIN_CACHE.pop(email, None)
+            return None
+        return dict(result)
+
+
+def _cache_relogin_result(email: str, result: dict) -> None:
+    ttl = (
+        RELOGIN_SUCCESS_CACHE_SECONDS
+        if result.get("ok")
+        else RELOGIN_FAILURE_CACHE_SECONDS
+    )
+    with _RELOGIN_GUARD:
+        _RELOGIN_CACHE[email] = (time.time() + ttl, dict(result))
 
 
 def _session_payload_result(response, session) -> dict:
@@ -220,7 +254,7 @@ def validate_access_token(
             pass
 
 
-def relogin_registered_account(email: str, proxy: str = "") -> dict:
+def _relogin_registered_account(email: str, proxy: str = "") -> dict:
     """Rebuild a login session with the saved password.
 
     Session Token refresh can occasionally mint an Access Token that OpenAI
@@ -277,7 +311,7 @@ def relogin_registered_account(email: str, proxy: str = "") -> dict:
         cfg,
         env_overrides={
             "WEBUI_ALLOW_LOGIN": "1",
-            "OTP_MAX_DELIVERIES": "1",
+            "OTP_MAX_DELIVERIES": "3",
             "OTP_TIMEOUT": "180",
             "SKIP_OAUTH_TOKEN_EXCHANGE": "1",
             "OAUTH_CODEX_RT_EXCHANGE": "0",
@@ -348,6 +382,29 @@ def relogin_registered_account(email: str, proxy: str = "") -> dict:
         "at_len": len(access_token),
         "refreshed_at": refreshed_at,
     }
+
+
+def relogin_registered_account(email: str, proxy: str = "") -> dict:
+    """Serialize password/OTP relogin per account and reuse recent results."""
+    email = str(email or "").strip().lower()
+    lock = _relogin_lock(email)
+    if not lock.acquire(blocking=False):
+        return {
+            "ok": False,
+            "email": email,
+            "status": "relogin_in_progress",
+            "error": "该账号正在由另一个检测任务重新登录",
+        }
+    try:
+        cached = _cached_relogin_result(email)
+        if cached is not None:
+            cached["cached"] = True
+            return cached
+        result = _relogin_registered_account(email, proxy)
+        _cache_relogin_result(email, result)
+        return result
+    finally:
+        lock.release()
 
 
 def refresh_registered_access_token(email: str, proxy: str = "") -> dict:
