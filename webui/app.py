@@ -1297,6 +1297,14 @@ class RefreshAccessTokensReq(BaseModel):
     proxy: str = Field("", description="刷新代理，留空直连")
 
 
+class ExternalRefreshReq(BaseModel):
+    text: str = Field(..., description="批量 ST、Cookie Header 或 Session JSON")
+    proxy: str = Field("", description="刷新代理，留空直连")
+    workers: int = Field(4, ge=1, le=8)
+    verify_at: bool = True
+    save_to_db: bool = False
+
+
 @app.post("/api/registered/refresh_at")
 def api_refresh_access_tokens(req: RefreshAccessTokensReq):
     """Refresh saved access tokens using Session Token, then OAuth RT."""
@@ -1329,6 +1337,38 @@ def api_refresh_access_tokens(req: RefreshAccessTokensReq):
         "success": success,
         "failed": len(rows) - success,
     }
+
+
+@app.post("/api/registered/external_refresh")
+def api_refresh_external_tokens(req: ExternalRefreshReq):
+    """Refresh pasted macOS Chrome ST/Cookie/JSON without a browser."""
+    from . import external_tokens
+
+    result = external_tokens.refresh_external_inputs(
+        req.text,
+        proxy=req.proxy,
+        workers=req.workers,
+        validate=req.verify_at,
+    )
+    if not result.get("ok"):
+        raise HTTPException(400, result.get("error") or "没有可处理的凭证")
+
+    saved = 0
+    if req.save_to_db:
+        for row in result.get("results", []):
+            if not row.get("ok"):
+                continue
+            if db.update_registered_tokens(
+                row["email"],
+                access_token=row["access_token"],
+                session_token=row.get("session_token") or "",
+                refreshed_at=time.time(),
+                method=row.get("method") or "external_browser",
+                cookie_header=row.get("cookie_header") or "",
+            ):
+                saved += 1
+    result["saved_to_db"] = saved
+    return result
 
 
 # 封号在 401/403 响应体里的措辞。OpenAI 不止一种写法，全部小写后子串匹配。

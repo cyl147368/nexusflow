@@ -90,6 +90,9 @@ export const runTeamScheduleNow = () =>
 export const refreshAccessTokens = (emails, proxy = '') =>
   http.post('/api/registered/refresh_at', { emails, proxy })
 
+export const refreshExternalTokens = (payload) =>
+  http.post('/api/registered/external_refresh', payload, { timeout: 900000 })
+
 export const exportToPanel = (email, targets) =>
   http.post('/api/registered/export_to_panel', { email, targets })
 

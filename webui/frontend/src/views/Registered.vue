@@ -6,6 +6,7 @@ import {
   listRegistered, listUncheckedEmails, listRetestEmails, listTeamPromoEmails,
   getRegistered, deleteRegistered,
   bulkDeleteRegistered, bulkDeleteAccounts, checkPlus, checkTeamPromo, refreshAccessTokens,
+  refreshExternalTokens,
   listExportFormats, exportRegistered, updateCredentials,
   getPlusSchedule, updatePlusSchedule, runPlusScheduleNow as runPlusScheduleNowApi,
   getTeamSchedule, updateTeamSchedule, runTeamScheduleNow as runTeamScheduleNowApi,
@@ -42,6 +43,14 @@ const loading = ref(false)
 const checking = ref(false)
 const teamChecking = ref(false)
 const refreshingAT = ref(false)
+const externalVisible = ref(false)
+const externalInput = ref('')
+const externalRunning = ref(false)
+const externalValidate = ref(true)
+const externalSaveToDb = ref(false)
+const externalWorkers = ref(3)
+const externalResult = ref(null)
+const externalText = ref('')
 const checkResult = ref('')
 const teamResult = ref('')
 const currentPlusTotal = ref(null)
@@ -453,6 +462,48 @@ async function refreshSelectedAT() {
   } finally {
     refreshingAT.value = false
   }
+}
+
+async function runExternalRefresh() {
+  const text = externalInput.value.trim()
+  if (!text) {
+    ElMessage.warning('先粘贴批量 ST、Cookie Header 或 Session JSON')
+    return
+  }
+  externalRunning.value = true
+  externalResult.value = null
+  externalText.value = ''
+  try {
+    const response = await refreshExternalTokens({
+      text,
+      proxy: form.value.proxy || '',
+      workers: externalWorkers.value,
+      verify_at: externalValidate.value,
+      save_to_db: externalSaveToDb.value,
+    })
+    externalResult.value = response
+    externalText.value = response.text || ''
+    ElMessage.success(
+      `批量换 AT 完成：成功 ${response.success}，失败 ${response.failed}`,
+    )
+    if (response.saved_to_db) await load()
+  } catch (error) {
+    ElMessage.error(
+      '批量换 AT 失败: ' +
+      (error.response?.data?.detail || error.message),
+    )
+  } finally {
+    externalRunning.value = false
+  }
+}
+
+function downloadExternalResult() {
+  if (!externalText.value) return
+  saveBlob(
+    externalText.value,
+    `AT_ST_${new Date().toISOString().slice(0, 10)}.txt`,
+    'text/plain;charset=utf-8',
+  )
 }
 
 // customClass 里的 pre-line 让消息里的 \n 真的换行。
@@ -900,6 +951,9 @@ onDeactivated(() => {
           <el-button :loading="refreshingAT" :disabled="!selected.length" @click="refreshSelectedAT">
             刷新选中 AT ({{ selected.length }})
           </el-button>
+          <el-button type="primary" plain @click="externalVisible = true">
+            批量 ST / Cookie 换 AT
+          </el-button>
         <el-divider direction="vertical" />
         <el-dropdown trigger="click" @command="doExport" @visible-change="(v) => v && loadExportFormats()">
           <el-button :loading="exporting">
@@ -1085,6 +1139,89 @@ onDeactivated(() => {
           >
             <el-icon><Delete /></el-icon>下载并删除这 {{ exportedEmails.length }} 个号
           </el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="externalVisible" title="macOS Chrome 152 · 批量换 AT" width="900px" top="5vh">
+        <el-alert
+          type="info" :closable="false" show-icon
+          title="先用真实 macOS Chrome 152 登录，再粘贴 Session；服务器只做纯协议刷新"
+          description="支持 email----ST、email----ST分片0----ST分片1、email----Cookie Header、email----Session JSON。只处理你已授权的账号。"
+          style="margin-bottom: 14px"
+        />
+        <el-input
+          v-model="externalInput"
+          type="textarea"
+          :rows="8"
+          class="mono"
+          placeholder="alice@icloud.com----eyJ...
+china@icloud.com----__Secure-next-auth.session-token=Cookie值"
+        />
+        <el-space wrap style="margin-top: 12px">
+          <span>并发</span>
+          <el-input-number v-model="externalWorkers" :min="1" :max="8" />
+          <el-checkbox v-model="externalValidate">验证新 AT</el-checkbox>
+          <el-checkbox v-model="externalSaveToDb">写回已有账号</el-checkbox>
+          <el-button type="primary" :loading="externalRunning" @click="runExternalRefresh">
+            开始批量刷新
+          </el-button>
+        </el-space>
+        <div v-if="externalResult" style="margin-top: 14px">
+          <el-space wrap>
+            <el-tag>总数 {{ externalResult.total }}</el-tag>
+            <el-tag type="success">成功 {{ externalResult.success }}</el-tag>
+            <el-tag type="danger">失败 {{ externalResult.failed }}</el-tag>
+            <el-tag v-if="externalResult.saved_to_db" type="primary">
+              写回 {{ externalResult.saved_to_db }}
+            </el-tag>
+          </el-space>
+          <el-alert
+            v-if="externalResult.parse_errors?.length"
+            type="warning"
+            :closable="false"
+            style="margin-top: 10px"
+          >
+            <div v-for="message in externalResult.parse_errors" :key="message">
+              {{ message }}
+            </div>
+          </el-alert>
+          <el-input
+            v-if="externalText"
+            :model-value="externalText"
+            type="textarea"
+            :rows="7"
+            readonly
+            class="mono"
+            style="margin-top: 10px"
+          />
+          <el-table
+            v-if="externalResult.results?.length"
+            :data="externalResult.results"
+            size="small"
+            stripe
+            max-height="260"
+            style="margin-top: 10px"
+          >
+            <el-table-column prop="email" label="邮箱" min-width="230" />
+            <el-table-column label="结果" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.ok ? 'success' : 'danger'">
+                  {{ row.ok ? '成功' : '失败' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="method" label="方式" width="150" />
+            <el-table-column prop="error" label="原因" min-width="260" show-overflow-tooltip />
+          </el-table>
+        </div>
+        <template #footer>
+          <el-button @click="copyText(externalText)" :disabled="!externalText">
+            复制 email----AT----ST
+          </el-button>
+          <el-button type="primary" @click="downloadExternalResult" :disabled="!externalText">
+            下载 AT_ST.txt
+          </el-button>
+          <el-button @click="externalVisible = false">关闭</el-button>
         </template>
       </el-dialog>
 

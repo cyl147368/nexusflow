@@ -20,10 +20,46 @@ TOKEN_URL = "https://auth.openai.com/oauth/token"
 OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 OAUTH_REDIRECT_URI = "http://localhost:1455/auth/callback"
 USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/145.0.0.0 Safari/537.36"
+    "Chrome/152.0.0.0 Safari/537.36"
 )
+
+
+def _session_payload_result(response, session) -> dict:
+    body = response.text[:300]
+    if response.status_code != 200:
+        return {
+            "ok": False,
+            "status": response.status_code,
+            "error": f"Session Token 刷新失败: HTTP {response.status_code}",
+            "body": body,
+        }
+    try:
+        data = response.json()
+    except Exception:
+        return {"ok": False, "error": "Session Token 刷新响应不是 JSON"}
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "Session Token 刷新响应格式异常"}
+    access_token = str(
+        data.get("accessToken") or data.get("access_token") or ""
+    ).strip()
+    if not access_token:
+        return {"ok": False, "error": "Session Token 未返回新的 Access Token"}
+    rotated = ""
+    try:
+        rotated = str(
+            session.cookies.get("__Secure-next-auth.session-token") or ""
+        ).strip()
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "access_token": access_token,
+        "session_token": rotated,
+        "method": "session_token",
+        "expires": data.get("expires") or "",
+    }
 
 
 def _refresh_with_session_token(
@@ -43,44 +79,51 @@ def _refresh_with_session_token(
             headers={
                 "Accept": "application/json",
                 "Referer": "https://chatgpt.com/",
-                "User-Agent": (
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/145.0.0.0 Safari/537.36"
-                ),
+                "User-Agent": USER_AGENT,
             },
             timeout=30,
         )
-        body = response.text[:300]
-        if response.status_code != 200:
-            return {
-                "ok": False,
-                "error": f"Session Token 刷新失败: HTTP {response.status_code}",
-                "body": body,
-            }
+        result = _session_payload_result(response, session)
+        if result.get("ok"):
+            rotated = str(result.get("session_token") or "")
+            result["session_token"] = (
+                rotated
+                if rotated and rotated != session_token
+                else ""
+            )
+        return result
+    finally:
         try:
-            data = response.json()
-        except Exception:
-            return {"ok": False, "error": "Session Token 刷新响应不是 JSON"}
-        access_token = str(
-            data.get("accessToken") or data.get("access_token") or ""
-        ).strip()
-        if not access_token:
-            return {"ok": False, "error": "Session Token 未返回新的 Access Token"}
-        rotated = ""
-        try:
-            rotated = str(
-                session.cookies.get("__Secure-next-auth.session-token") or ""
-            ).strip()
+            session.close()
         except Exception:
             pass
-        return {
-            "ok": True,
-            "access_token": access_token,
-            "session_token": rotated if rotated and rotated != session_token else "",
-            "method": "session_token",
-            "expires": data.get("expires") or "",
-        }
+
+
+def refresh_with_cookie_header(
+    cookie_header: str,
+    proxy: Optional[str] = None,
+) -> dict:
+    """Exchange a real-browser ChatGPT Cookie header for a fresh AT."""
+    cookie_header = str(cookie_header or "").strip()
+    if not cookie_header:
+        return {"ok": False, "error": "缺少 Cookie Header"}
+    session = create_http_session(proxy=proxy, impersonate="chrome110")
+    try:
+        response = session.get(
+            SESSION_URL,
+            headers={
+                "Accept": "application/json",
+                "Cookie": cookie_header,
+                "Origin": "https://chatgpt.com",
+                "Referer": "https://chatgpt.com/",
+                "User-Agent": USER_AGENT,
+            },
+            timeout=30,
+        )
+        result = _session_payload_result(response, session)
+        if result.get("ok"):
+            result["method"] = "browser_cookie"
+        return result
     finally:
         try:
             session.close()
