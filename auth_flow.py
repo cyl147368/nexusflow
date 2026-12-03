@@ -1054,7 +1054,7 @@ class AuthFlow:
                 logger.warning("进入 mfa-challenge 但没有 totp_secret，无法继续")
                 return continue_url or ""
             # 从 continue_url 提取 challenge_id
-            challenge_id = continue_url.split("/")[-1] if "/mfa-challenge/" in continue_url else ""
+            challenge_id = self._extract_mfa_challenge_id(continue_url)
             if not challenge_id:
                 logger.warning("无法从 continue_url 提取 challenge_id")
                 return continue_url or ""
@@ -1105,6 +1105,15 @@ class AuthFlow:
         pt = (page_type or "").strip().lower()
         cu = (continue_url or "").strip().lower()
         return (pt == "mfa_challenge") or ("/mfa-challenge/" in cu)
+
+    @staticmethod
+    def _extract_mfa_challenge_id(continue_url: str) -> str:
+        """Return only the path token; auth_page query params are not part of it."""
+        path = urlparse(str(continue_url or "")).path or ""
+        marker = "/mfa-challenge/"
+        if marker not in path:
+            return ""
+        return path.split(marker, 1)[1].strip("/").split("/", 1)[0]
 
     def _phone_headers(self, referer: str) -> dict:
         headers = self._common_headers(referer)
@@ -3631,7 +3640,7 @@ class AuthFlow:
 
         challenge_id = ""
         if "/mfa-challenge/" in (continue_url or ""):
-            challenge_id = continue_url.rsplit("/", 1)[-1]
+            challenge_id = self._extract_mfa_challenge_id(continue_url)
         if not challenge_id:
             page = (step.get("page") or {}) if isinstance(step, dict) else {}
             payload = (page.get("payload") or {}) if isinstance(page, dict) else {}
@@ -4658,7 +4667,7 @@ class AuthFlow:
                     if not totp_secret:
                         logger.warning("进入 mfa-challenge 但没有 totp_secret，无法继续")
                     else:
-                        challenge_id = continue_url.split("/")[-1] if "/mfa-challenge/" in continue_url else ""
+                        challenge_id = self._extract_mfa_challenge_id(continue_url)
                         if challenge_id:
                             totp_code = _totp_now(totp_secret)
                             logger.info(f"提交 TOTP 码进行 2FA 验证（challenge_id={challenge_id[:16]}...）")
@@ -5215,7 +5224,7 @@ class AuthFlow:
                         if not totp_secret:
                             logger.warning("进入 mfa-challenge 但没有 totp_secret，无法继续")
                         else:
-                            challenge_id = continue_url.split("/")[-1] if "/mfa-challenge/" in continue_url else ""
+                            challenge_id = self._extract_mfa_challenge_id(continue_url)
                             if challenge_id:
                                 totp_code = _totp_now(totp_secret)
                                 logger.info(f"提交 TOTP 码进行 2FA 验证（challenge_id={challenge_id[:16]}...）")

@@ -378,6 +378,13 @@ class AuthFlowDeviceTest(unittest.TestCase):
         submit.assert_called_once_with("123456", "challenge-123")
         self.assertEqual(result, completed)
 
+    def test_mfa_challenge_id_excludes_query_string(self):
+        challenge_id = AuthFlow._extract_mfa_challenge_id(
+            "https://auth.openai.com/mfa-challenge/"
+            "6b004e8f7-7720-8191-b7d4-9e56?auth_page=opaque"
+        )
+        self.assertEqual(challenge_id, "6b004e8f7-7720-8191-b7d4-9e56")
+
     def test_recovery_completes_about_you_before_session_handoff(self):
         class StopAfterCreateAccount(Exception):
             pass
