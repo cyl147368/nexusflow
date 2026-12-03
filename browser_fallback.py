@@ -317,6 +317,7 @@ class BrowserFallback:
         timezone: str = "",
         screen: str = "",
         browser_version: str = "",
+        executable_path: str = "",
     ):
         self.proxy = proxy or ""
         self.enabled = (
@@ -340,6 +341,7 @@ class BrowserFallback:
         self.timezone = timezone or os.getenv("BROWSER_FALLBACK_TIMEZONE", "")
         self.screen = screen or ""
         self.browser_version = browser_version or ""
+        self.executable_path = executable_path or ""
 
     def bootstrap(
         self,
@@ -349,6 +351,7 @@ class BrowserFallback:
         *,
         cookies: list[dict[str, Any]] | None = None,
         otp_provider: Callable[[], str] | None = None,
+        totp_provider: Callable[[], str] | None = None,
         capture_auth: bool = False,
     ) -> BrowserFallbackResult:
         if not self.enabled:
@@ -381,6 +384,7 @@ class BrowserFallback:
                             password,
                             cookies,
                             otp_provider,
+                            totp_provider,
                             browser_proxy,
                             capture_auth,
                         )
@@ -391,6 +395,7 @@ class BrowserFallback:
                             password,
                             cookies,
                             otp_provider,
+                            totp_provider,
                             browser_proxy,
                             capture_auth,
                         )
@@ -400,6 +405,7 @@ class BrowserFallback:
                         password,
                         cookies,
                         otp_provider,
+                        totp_provider,
                         browser_proxy,
                         capture_auth,
                     )
@@ -439,6 +445,7 @@ class BrowserFallback:
         password: str,
         cookies: list[dict[str, Any]] | None,
         otp_provider: Callable[[], str] | None,
+        totp_provider: Callable[[], str] | None,
         browser_proxy_url: str,
         capture_auth: bool,
     ) -> BrowserFallbackResult:
@@ -485,6 +492,7 @@ class BrowserFallback:
                     password,
                     cookies,
                     otp_provider,
+                    totp_provider,
                     capture_auth,
                 )
             finally:
@@ -497,6 +505,7 @@ class BrowserFallback:
         password: str,
         cookies: list[dict[str, Any]] | None,
         otp_provider: Callable[[], str] | None,
+        totp_provider: Callable[[], str] | None,
         browser_proxy_url: str,
         capture_auth: bool,
     ) -> BrowserFallbackResult:
@@ -526,6 +535,7 @@ class BrowserFallback:
                     password,
                     cookies,
                     otp_provider,
+                    totp_provider,
                     capture_auth,
                 )
             finally:
@@ -543,6 +553,7 @@ class BrowserFallback:
         password: str,
         cookies: list[dict[str, Any]] | None,
         otp_provider: Callable[[], str] | None,
+        totp_provider: Callable[[], str] | None,
         browser_proxy_url: str,
         capture_auth: bool,
     ) -> BrowserFallbackResult:
@@ -557,6 +568,8 @@ class BrowserFallback:
                     "--no-sandbox",
                 ],
             }
+            if self.executable_path:
+                launch_kwargs["executable_path"] = self.executable_path
             browser = playwright.chromium.launch(**launch_kwargs)
             try:
                 context_kwargs: dict[str, Any] = {
@@ -585,6 +598,7 @@ class BrowserFallback:
                         password,
                         cookies,
                         otp_provider,
+                        totp_provider,
                         capture_auth,
                     )
                 finally:
@@ -601,6 +615,7 @@ class BrowserFallback:
         password: str,
         seed_cookies: list[dict[str, Any]] | None,
         otp_provider: Callable[[], str] | None,
+        totp_provider: Callable[[], str] | None,
         capture_auth: bool,
     ) -> BrowserFallbackResult:
         page = context.new_page()
@@ -719,9 +734,7 @@ class BrowserFallback:
                     except Exception as exc:
                         logger.debug("浏览器完成延迟 callback 失败: %s", exc)
 
-            if capture_auth and (
-                email_submitted or password_submitted or otp_submitted
-            ):
+            if email_submitted or password_submitted or otp_submitted:
                 access_token = _read_access_token(page)
                 current_url = str(getattr(page, "url", "") or "")
                 if access_token or (
@@ -766,17 +779,25 @@ class BrowserFallback:
                     except Exception as exc:
                         logger.debug("浏览器填写密码失败: %s", exc)
 
+            current_url = str(getattr(page, "url", "") or "").lower()
+            is_mfa = (
+                "/mfa-challenge" in current_url
+                or "authenticator" in body
+                or "two-factor" in body
+                or "two factor" in body
+            )
+            code_provider = totp_provider if is_mfa else otp_provider
             otp_field = _visible_locator(page, _OTP_SELECTORS)
             if otp_field is not None:
-                if otp_provider is not None and not otp_submitted:
+                if code_provider is not None and not otp_submitted:
                     try:
                         logger.info("浏览器已进入验证码页，等待邮箱验证码")
-                        if not resend_clicked:
+                        if not is_mfa and not resend_clicked:
                             if _click_resend(page):
                                 logger.info("浏览器已请求重新发送验证码")
                                 page.wait_for_timeout(1200)
                             resend_clicked = True
-                        code = str(otp_provider() or "").strip()
+                        code = str(code_provider() or "").strip()
                         logger.info(
                             "浏览器收到验证码: %s",
                             "有" if code else "无",

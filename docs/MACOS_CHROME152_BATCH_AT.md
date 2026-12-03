@@ -1,90 +1,106 @@
-# macOS Chrome 152 批量换 AT
+# macOS Chrome 152 批量登录 + AT 导出
 
-这条流程分成两段：
+这条流程不需要逐个账号手动登录。它会读取 NexusFlow 导出的账号文件，在真实
+macOS Chrome 152 中依次自动填写邮箱、密码、TOTP 2FA 和邮箱验证码，并直接
+导出每个账号的新 AT / Session Token。
 
-1. 在真实 macOS Chrome 152 中完成账号登录并取得 `chatgpt.com` Session。
-2. 把 Session 批量交给 NexusFlow，由纯 HTTP 协议并发换取并验证新 AT。
+## 1. 从 NexusFlow 导出账号
 
-登录阶段不会给 Chrome 加 Playwright、CDP 或自动化参数。抓取阶段会重新打开
-同一个隔离 Profile，但阻断所有网页请求，只读取本地 Cookie。
+在“注册结果”页面选择：
 
-## 环境
+```text
+邮箱----密码----2FA----取件url
+```
 
-- macOS
-- Google Chrome 152，默认路径为
-  `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`
-- Python 3.11+
-- 当前 NexusFlow 仓库及其 `requirements.txt`
+保存为 `accounts.txt`。每行格式：
+
+```text
+email----password----totp_secret----relay_url
+```
+
+没有 2FA 或取件 URL 时，对应字段留空，但分隔符要保留。
+
+## 2. 在 Mac 上安装依赖
 
 ```bash
 cd /path/to/NexusFlow
 python3 -m pip install -r requirements.txt
 ```
 
-## 逐个登录、累计输出
+脚本使用系统安装的真实 Google Chrome，不下载另一个 Chromium。
 
-每次命令打开一个全新的临时 Chrome Profile：
+## 3. 一条命令批量登录
 
 ```bash
 python3 scripts/macos_chrome152_at.py \
-  --email alice@icloud.com \
+  --accounts ~/Desktop/accounts.txt \
   --output ~/Desktop/mac_chrome152_at.txt
 ```
 
-浏览器打开后正常完成登录和验证码。确认已经进入 ChatGPT 页面，再回到终端按
-Enter。脚本会：
+执行过程：
 
-1. 只关闭它自己启动的 Chrome 进程组；
-2. 离线读取该临时 Profile；
-3. 通过 `GET /api/auth/session` 换取新 AT；
-4. 通过 `GET /backend-api/accounts/check/...` 验证 AT；
-5. 把结果追加到输出文件，同一邮箱自动覆盖旧行；
-6. 删除临时 Profile 和其中保存的 Cookie。
+1. 校验系统 Chrome 主版本必须是 152。
+2. 逐号创建独立浏览器上下文。
+3. 自动填写邮箱和密码。
+4. 遇到 TOTP 2FA 时自动生成并提交验证码。
+5. 遇到邮箱验证码时从该账号的取件 URL 读取并提交。
+6. 登录成功后直接请求 ChatGPT Session 并换出 AT。
+7. 每成功一个就立即写盘，中途停止不会丢已完成结果。
+8. 再执行同一条命令会跳过已经成功的账号，从中断处继续。
 
-输出格式：
+成功文件格式：
 
 ```text
 email----access_token----session_token
 ```
 
-如果有 HTTP/SOCKS 代理：
+失败邮箱写入：
+
+```text
+mac_chrome152_failed.txt
+```
+
+## 常用参数
+
+只处理前 20 个：
 
 ```bash
 python3 scripts/macos_chrome152_at.py \
-  --email alice@icloud.com \
-  --proxy 'socks5://user:pass@host:port' \
-  --output ~/Desktop/mac_chrome152_at.txt
+  --accounts ~/Desktop/accounts.txt \
+  --output ~/Desktop/mac_chrome152_at.txt \
+  --limit 20
 ```
 
-换另一个账号时重复执行，`--output` 指向同一个文件即可累计。不要把包含
-AT/ST 的输出文件提交到 Git。
+全部重新登录：
 
-## 在 WebUI 批量刷新
-
-在“注册结果”页面点击“批量 ST / Cookie 换 AT”，支持：
-
-```text
-email----session_token
-email----session_token.0----session_token.1
-email----Cookie: __Secure-next-auth.session-token=...
-email----{"sessionToken":"...","cookies":[...]}
+```bash
+python3 scripts/macos_chrome152_at.py \
+  --accounts ~/Desktop/accounts.txt \
+  --output ~/Desktop/mac_chrome152_at.txt \
+  --force
 ```
 
-可选填写查询条件：
+使用代理：
 
-- 并发：1-8；
-- 验证新 AT：默认开启；
-- 写回已有账号：只更新 NexusFlow 数据库里已经存在的同邮箱记录。
+```bash
+python3 scripts/macos_chrome152_at.py \
+  --accounts ~/Desktop/accounts.txt \
+  --proxy 'socks5://user:pass@host:port'
+```
 
-结果中的成功行格式同样是：
+Chrome 页面出现挑战或登录失败时，默认会继续调用 NexusFlow 原有协议登录流程
+兜底。若只想使用 macOS Chrome，可关闭兜底：
 
-```text
-email----access_token----session_token
+```bash
+python3 scripts/macos_chrome152_at.py \
+  --accounts ~/Desktop/accounts.txt \
+  --no-protocol-fallback
 ```
 
 ## 限制
 
-- 只改 User-Agent 不算 macOS Chrome 152。登录阶段必须实际运行 Chrome 152。
-- 新版 Chrome 会自动升级，脚本默认发现非 152 主版本时拒绝运行。
-- 账号需要密码、一次性验证码、Passkey 或人工安全挑战时，仍由人在浏览器中完成。
-- 这不是逆向前端接口或绕过验证码/限额的工具；接口变更时会明确失败。
+- 只能在 macOS 运行，服务器上的 Linux 不能替代真实 macOS Chrome。
+- Chrome 主版本不是 152 时脚本会拒绝运行。
+- 同时出现需要人工完成的滑块、Passkey、手机号或设备确认时，该账号会进入失败
+  列表；脚本不会要求你逐个按 Enter。
+- 输出文件包含可用于登录的凭证，权限会设为 `0600`，不要提交到 Git。
