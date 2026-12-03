@@ -4,6 +4,8 @@ services:
   nexusflow:
     build:
       context: .
+    init: true
+    pids_limit: 2048
     restart: unless-stopped
     depends_on:
       icloud-prime:
