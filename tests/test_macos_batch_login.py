@@ -47,6 +47,34 @@ class MacOSBatchLoginTest(unittest.TestCase):
             ("at-value-at-least-20-chars", "st"),
         )
 
+    def test_plus_and_results_files_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            results_path = Path(directory) / "results.txt"
+            plus_path = Path(directory) / "plus.txt"
+            rows = {
+                "plus@example.com": (
+                    "plus_eligible",
+                    "可领Plus试用",
+                    "at-plus",
+                    "st-plus",
+                ),
+                "free@example.com": (
+                    "free",
+                    "Free",
+                    "at-free",
+                    "st-free",
+                ),
+            }
+
+            macos_chrome152_at.write_results(results_path, rows)
+            macos_chrome152_at.write_plus(plus_path, rows)
+            loaded = macos_chrome152_at.load_results(results_path)
+            plus_text = plus_path.read_text(encoding="utf-8")
+
+        self.assertEqual(loaded["plus@example.com"], rows["plus@example.com"])
+        self.assertIn("plus@example.com", plus_text)
+        self.assertNotIn("free@example.com", plus_text)
+
 
 if __name__ == "__main__":
     unittest.main()

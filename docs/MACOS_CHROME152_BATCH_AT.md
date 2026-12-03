@@ -1,8 +1,8 @@
-# macOS Chrome 152 批量登录 + AT 导出
+# macOS Chrome 152 批量登录 + Plus 检测 + AT 导出
 
 这条流程不需要逐个账号手动登录。它会读取 NexusFlow 导出的账号文件，在真实
-macOS Chrome 152 中依次自动填写邮箱、密码、TOTP 2FA 和邮箱验证码，并直接
-导出每个账号的新 AT / Session Token。
+macOS Chrome 152 中依次自动填写邮箱、密码、TOTP 2FA 和邮箱验证码，获取新
+AT / Session Token，并立即执行只读 Plus 资格检测。
 
 ## 1. 从 NexusFlow 导出账号
 
@@ -29,12 +29,24 @@ python3 -m pip install -r requirements.txt
 
 脚本使用系统安装的真实 Google Chrome，不下载另一个 Chromium。
 
-## 3. 一条命令批量登录
+## 3. 双击运行
+
+在 Finder 中双击：
+
+```text
+scripts/run-macos-chrome152-plus.command
+```
+
+优先读取桌面上的 `accounts.txt`；找不到时会弹出文件选择框。
+
+也可以从终端运行：
 
 ```bash
 python3 scripts/macos_chrome152_at.py \
   --accounts ~/Desktop/accounts.txt \
-  --output ~/Desktop/mac_chrome152_at.txt
+  --output ~/Desktop/mac_chrome152_at.txt \
+  --plus-output ~/Desktop/mac_chrome152_plus.txt \
+  --results-output ~/Desktop/mac_chrome152_results.txt
 ```
 
 执行过程：
@@ -45,13 +57,32 @@ python3 scripts/macos_chrome152_at.py \
 4. 遇到 TOTP 2FA 时自动生成并提交验证码。
 5. 遇到邮箱验证码时从该账号的取件 URL 读取并提交。
 6. 登录成功后直接请求 ChatGPT Session 并换出 AT。
-7. 每成功一个就立即写盘，中途停止不会丢已完成结果。
-8. 再执行同一条命令会跳过已经成功的账号，从中断处继续。
+7. 调用与 WebUI 相同的只读接口检测 Plus 优惠资格。
+8. 每成功一个就立即写盘，中途停止不会丢已完成结果。
+9. 再执行同一条命令会跳过已经成功的账号，从中断处继续。
 
 成功文件格式：
 
 ```text
 email----access_token----session_token
+```
+
+Plus 账号单独输出到：
+
+```text
+mac_chrome152_plus.txt
+```
+
+格式：
+
+```text
+email----plus_eligible或plus_active----状态----access_token----session_token
+```
+
+全部登录和检测明细写入：
+
+```text
+mac_chrome152_results.txt
 ```
 
 失败邮箱写入：

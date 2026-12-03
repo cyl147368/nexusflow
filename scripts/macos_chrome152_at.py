@@ -31,7 +31,7 @@ from auth_flow import AuthFlow, _totp_now  # noqa: E402
 from browser_fallback import BrowserFallback  # noqa: E402
 from config import Config  # noqa: E402
 from mail_providers.icloud_relay import ICloudRelayProvider  # noqa: E402
-from webui import external_tokens, token_refresh  # noqa: E402
+from webui import external_tokens, plus_check, token_refresh  # noqa: E402
 
 
 DEFAULT_CHROME = Path(
@@ -312,6 +312,25 @@ def load_successful(output: Path) -> dict[str, tuple[str, str]]:
     return rows
 
 
+def load_results(
+    path: Path,
+) -> dict[str, tuple[str, str, str, str]]:
+    rows: dict[str, tuple[str, str, str, str]] = {}
+    if not path.exists():
+        return rows
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        parts = [part.strip() for part in raw_line.split("----")]
+        if len(parts) < 3 or "@" not in parts[0]:
+            continue
+        rows[parts[0].lower()] = (
+            parts[1],
+            parts[2],
+            parts[3] if len(parts) >= 4 else "",
+            parts[4] if len(parts) >= 5 else "",
+        )
+    return rows
+
+
 def write_success(
     output: Path,
     successes: dict[str, tuple[str, str]],
@@ -319,6 +338,48 @@ def write_success(
     lines = [
         "----".join(filter(None, [email, access_token, session_token]))
         for email, (access_token, session_token) in successes.items()
+    ]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    try:
+        output.chmod(0o600)
+    except OSError:
+        pass
+
+
+def write_results(
+    output: Path,
+    results: dict[str, tuple[str, str, str, str]],
+) -> None:
+    lines = [
+        "----".join([
+            email,
+            status,
+            label,
+            access_token,
+            session_token,
+        ])
+        for email, (status, label, access_token, session_token)
+        in results.items()
+    ]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    try:
+        output.chmod(0o600)
+    except OSError:
+        pass
+
+
+def write_plus(
+    output: Path,
+    results: dict[str, tuple[str, str, str, str]],
+) -> None:
+    plus_statuses = {"plus_eligible", "plus_active"}
+    lines = [
+        "----".join([email, status, label, access_token, session_token])
+        for email, (status, label, access_token, session_token)
+        in results.items()
+        if status in plus_statuses
     ]
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
@@ -346,6 +407,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--failed-output",
         default="mac_chrome152_failed.txt",
         help="失败邮箱列表，便于复查",
+    )
+    parser.add_argument(
+        "--plus-output",
+        default="mac_chrome152_plus.txt",
+        help="只含可领/已生效 Plus 的账号",
+    )
+    parser.add_argument(
+        "--results-output",
+        default="mac_chrome152_results.txt",
+        help="登录和 Plus 检测明细",
+    )
+    parser.add_argument(
+        "--check-plus",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="登录后自动检测 Plus 资格",
     )
     parser.add_argument(
         "--chrome",
@@ -427,7 +504,41 @@ def main() -> int:
 
     output = Path(args.output).expanduser().resolve()
     failed_output = Path(args.failed_output).expanduser().resolve()
+    plus_output = Path(args.plus_output).expanduser().resolve()
+    results_output = Path(args.results_output).expanduser().resolve()
     successes = {} if args.force else load_successful(output)
+    result_rows = {} if args.force else load_results(results_output)
+    for email, (access_token, session_token) in successes.items():
+        result_rows.setdefault(
+            email,
+            ("login_only", "已登录", access_token, session_token),
+        )
+
+    if args.check_plus:
+        definitive = {
+            "plus_eligible",
+            "plus_active",
+            "free",
+            "banned",
+        }
+        for email, (access_token, session_token) in successes.items():
+            current = result_rows.get(email)
+            if current and current[0] in definitive:
+                continue
+            info = plus_check.check_plus_eligibility(
+                access_token,
+                proxy=args.proxy,
+                cookie_header="",
+            )
+            result_rows[email] = (
+                str(info.get("status") or "unknown"),
+                str(info.get("label") or "Plus状态未知"),
+                access_token,
+                session_token,
+            )
+        write_results(results_output, result_rows)
+        write_plus(plus_output, result_rows)
+
     pending = [
         account
         for account in accounts
@@ -478,10 +589,28 @@ def main() -> int:
             access_token = str(result.get("access_token") or "").strip()
             session_token = str(result.get("session_token") or "").strip()
             successes[account.email] = (access_token, session_token)
+            plus_info = {"status": "unchecked", "label": "未检测Plus"}
+            if args.check_plus:
+                plus_info = plus_check.check_plus_eligibility(
+                    access_token,
+                    proxy=args.proxy,
+                    cookie_header=str(
+                        result.get("cookie_header") or ""
+                    ),
+                )
+            result_rows[account.email] = (
+                str(plus_info.get("status") or "unknown"),
+                str(plus_info.get("label") or "Plus状态未知"),
+                access_token,
+                session_token,
+            )
             write_success(output, successes)
+            write_results(results_output, result_rows)
+            write_plus(plus_output, result_rows)
             print(
                 f"成功 {account.email} method={result.get('method')} "
-                f"AT={len(access_token)} ST={len(session_token)}",
+                f"AT={len(access_token)} ST={len(session_token)} "
+                f"Plus={plus_info.get('label')}",
                 flush=True,
             )
         else:
@@ -499,10 +628,19 @@ def main() -> int:
         ),
         encoding="utf-8",
     )
+    write_results(results_output, result_rows)
+    write_plus(plus_output, result_rows)
+    plus_count = sum(
+        1
+        for status, _label, _at, _st in result_rows.values()
+        if status in {"plus_eligible", "plus_active"}
+    )
     print(
         f"完成：成功 {len(pending) - len(failed)}，失败 {len(failed)}；"
-        f"结果 {output}"
+        f"Plus {plus_count}；结果 {output}"
     )
+    print(f"Plus 列表: {plus_output}")
+    print(f"检测明细: {results_output}")
     for email, error in failed:
         print(f"FAILED {email}: {error}")
     return 0 if not failed else 1

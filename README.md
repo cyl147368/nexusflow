@@ -238,15 +238,19 @@ iCloud Prime 是独立 Go 服务，源码位于 `services/icloud-prime`，构建
 
 ### macOS Chrome 152 batch login and export
 
+Double-click `scripts/run-macos-chrome152-plus.command`, or run:
+
 ```bash
 python3 scripts/macos_chrome152_at.py \
   --accounts ~/Desktop/accounts.txt \
-  --output ~/Desktop/mac_chrome152_at.txt
+  --output ~/Desktop/mac_chrome152_at.txt \
+  --plus-output ~/Desktop/mac_chrome152_plus.txt
 ```
 
 The input uses the WebUI `email----password----2FA----relay_url` export.
 The script handles password, TOTP and email OTP automatically, writes each
-successful `email----AT----ST` row immediately, and resumes completed accounts.
+successful `email----AT----ST` row immediately, runs the read-only Plus check,
+and resumes completed accounts.
 See `docs/MACOS_CHROME152_BATCH_AT.md`.
 
 ## 验证
