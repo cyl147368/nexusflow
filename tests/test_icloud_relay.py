@@ -79,6 +79,41 @@ class ICloudRelayWaiterTest(unittest.TestCase):
             )
         self.assertEqual(code, "654321")
 
+    def test_untimestamped_old_fallback_code_is_not_reused(self):
+        provider = ICloudRelayProvider(
+            "alias@icloud.com",
+            "http://mail-hub:8090/mail/example",
+        )
+        now = time.time()
+        old = {
+            "sender": "openai (fallback: 发件人未知)",
+            "subject": "old",
+            "body": "",
+            "otp": "515576",
+            "date_str": "fallback:old",
+            "layout": "fallback",
+            "ts": None,
+        }
+        new = {
+            "sender": "openai (fallback: 发件人未知)",
+            "subject": "new",
+            "body": "",
+            "otp": "654321",
+            "date_str": "fallback:new",
+            "layout": "fallback",
+            "ts": None,
+        }
+        with (
+            patch.object(provider, "_messages", side_effect=[[old], [old, new]]),
+            patch("mail_providers.icloud_relay.time.sleep", return_value=None),
+        ):
+            code = provider.wait_for_otp(
+                "alias@icloud.com",
+                timeout=60,
+                issued_after=now - 5,
+            )
+        self.assertEqual(code, "654321")
+
 
 if __name__ == "__main__":
     unittest.main()

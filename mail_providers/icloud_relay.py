@@ -1070,7 +1070,14 @@ class ICloudRelayProvider(MailProvider):
                     # to the "already seen" set, otherwise the entire wait
                     # times out even though the code is visible in the inbox.
                     msg_ts = m.get("ts")
-                    if cutoff and (msg_ts is None or msg_ts >= cutoff):
+                    # A fallback page often has no timestamp at all. Mark the
+                    # messages already present during this first snapshot as
+                    # seen; a later digest then represents a newly arrived
+                    # message and can still be used safely.
+                    if msg_ts is None:
+                        self._seen.add(self._fp(m))
+                        continue
+                    if cutoff and msg_ts >= cutoff:
                         continue
                     self._seen.add(self._fp(m))
                 self._snapshot_done = True
