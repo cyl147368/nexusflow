@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -17,11 +18,15 @@ import (
 type fakeAliasCreator struct {
 	created int
 	labels  []string
+	err     error
 }
 
 func (f *fakeAliasCreator) CreateAlias(ctx context.Context, accountID, label string) (*createjob.CreateResult, error) {
 	f.created++
 	f.labels = append(f.labels, label)
+	if f.err != nil {
+		return nil, f.err
+	}
 	return &createjob.CreateResult{
 		Email:     "alias@example.com",
 		Label:     label,
@@ -59,6 +64,38 @@ func TestCreateBatchRejectsCountAboveFive(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateAliasMapsOfficialThrottleTo429(t *testing.T) {
+	dir := t.TempDir()
+	mgr, err := account.NewManager(dir)
+	if err != nil {
+		t.Fatalf("new manager failed: %v", err)
+	}
+	scheduler, err := createjob.NewScheduler(createjob.Config{
+		StorePath: filepath.Join(dir, "create_jobs.json"),
+		Creator: &fakeAliasCreator{
+			err: fmt.Errorf(
+				"%w: -41015 creation limit",
+				createjob.ErrAliasCreationThrottled,
+			),
+		},
+		Now: func() time.Time { return time.Date(2026, 8, 9, 10, 0, 0, 0, time.Local) },
+	})
+	if err != nil {
+		t.Fatalf("new scheduler failed: %v", err)
+	}
+	srv := NewWithScheduler(mgr, scheduler, false)
+	body := bytes.NewBufferString(`{"account_id":"acc_1","label":"diagnostic"}`)
+	req := localRequest(http.MethodPost, "/api/create", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	srv.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429, got %d body=%s", w.Code, w.Body.String())
 	}
 }
 
