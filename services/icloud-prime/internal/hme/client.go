@@ -352,17 +352,16 @@ func (c *Client) request(method, rawURL string, body any, timeout time.Duration,
 		text, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 
-		// 从 Set-Cookie 响应头更新 Cookie（模拟浏览器行为,iCloud 会刷新 token）
-                if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-                        for _, sc := range resp.Cookies() {
-                                if sc.MaxAge < 0 || (sc.MaxAge == 0 && !sc.Expires.IsZero() && !sc.Expires.After(time.Now())) {
-                                        delete(c.Cookies, sc.Name)
-                                } else if sc.Name != "" {
-                                        if c.Cookies == nil {
-                                                c.Cookies = make(map[string]string)
-                                        }
-                                        c.Cookies[sc.Name] = sc.Value
-                                }
+		// 从 Set-Cookie 响应头更新 Cookie（模拟浏览器行为,iCloud 会刷新 token）。
+		// 失效响应同样可能下发删除 Cookie，不能只在 2xx 时处理。
+		for _, sc := range resp.Cookies() {
+			if sc.MaxAge < 0 || (sc.MaxAge == 0 && !sc.Expires.IsZero() && !sc.Expires.After(time.Now())) {
+				delete(c.Cookies, sc.Name)
+			} else if sc.Name != "" {
+				if c.Cookies == nil {
+					c.Cookies = make(map[string]string)
+				}
+				c.Cookies[sc.Name] = sc.Value
                         }
                 }
 
