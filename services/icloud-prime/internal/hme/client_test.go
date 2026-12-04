@@ -45,9 +45,9 @@ func TestAPIErrorDetailPreservesStructuredErrorFields(t *testing.T) {
 	detail := apiErrorDetail(parsed)
 	parsedDetail := gjson.Parse(detail)
 	for path, want := range map[string]string{
-		"errorCode":                      "THROTTLED",
-		"errorDescription":               "account creation is temporarily blocked",
-		"requestInfo.0.country":          "DE",
+		"errorCode":             "THROTTLED",
+		"errorDescription":      "account creation is temporarily blocked",
+		"requestInfo.0.country": "DE",
 	} {
 		if got := parsedDetail.Get(path).String(); got != want {
 			t.Fatalf("error detail %q path %s = %q, want %q", detail, path, got, want)
