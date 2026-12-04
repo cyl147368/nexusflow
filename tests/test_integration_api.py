@@ -811,6 +811,55 @@ class IntegrationApiTest(unittest.TestCase):
         ))
         self.assertFalse(integration._is_quota_wait_error("warmup failed"))
 
+    def test_active_alias_limit_pauses_instead_of_fast_retry(self):
+        from webui import integration
+
+        self.assertTrue(integration._is_alias_limit_error(
+            "HTTP 429: 隐藏邮箱活跃地址已达到上限: 546/500"
+        ))
+        self.assertTrue(integration._is_alias_limit_error(
+            "You have reached the limit of addresses you can create"
+        ))
+        self.assertFalse(integration._is_alias_limit_error("warmup failed"))
+
+    def test_alias_limit_stops_continuous_loop_as_paused(self):
+        from webui import db, integration
+
+        db.save_integration_config({
+            "mailhub_url": "http://mail-hub:8090",
+            "icloud_url": "http://icloud-prime:8081",
+            "icloud_account_id": "acc_test",
+            "continuous": True,
+            "cool_down_seconds": 0,
+        })
+        integration._job = None
+        integration._stop_event.clear()
+        integration._pause_event.clear()
+        integration._set_job(
+            id="alias-limit-job",
+            status="running",
+            continuous=True,
+            cycle_no=1,
+            success_count=0,
+            failure_count=0,
+            consecutive_failures=0,
+            logs=[],
+        )
+        with patch.object(
+            integration,
+            "_run_cycle",
+            side_effect=integration.IntegrationError(
+                "HTTP 429: active alias limit reached: 546/500"
+            ),
+        ) as run_cycle:
+            integration._run_pipeline("alias-limit-job")
+
+        job = integration.get_job()
+        run_cycle.assert_called_once()
+        self.assertEqual(job["status"], "paused")
+        self.assertEqual(job["stage"], "alias_limit_reached")
+        self.assertEqual(job["error_category"], "alias_limit")
+
     def test_icloud_empty_trust_tokens_error_is_actionable(self):
         import io
         import urllib.error

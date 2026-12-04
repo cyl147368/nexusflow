@@ -14,7 +14,10 @@ import (
 
 const hourlyLimit = 5
 
-var ErrHourlyQuotaExceeded = errors.New("当前小时创建额度已用完")
+var (
+	ErrHourlyQuotaExceeded     = errors.New("当前小时创建额度已用完")
+	ErrActiveAliasLimitReached = errors.New("隐藏邮箱活跃地址已达到上限")
+)
 
 type Config struct {
 	StorePath   string
@@ -562,7 +565,8 @@ func isOfficialRateLimitError(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "reached the limit of addresses") ||
 		strings.Contains(msg, "limit of addresses you can create") ||
-		strings.Contains(msg, "地址创建上限")
+                strings.Contains(msg, "地址创建上限") ||
+                strings.Contains(msg, "活跃地址已达到上限")
 }
 
 func validClock(value string) bool {

@@ -554,6 +554,14 @@ func (m *Manager) ListAccounts() []*Account {
 	return out
 }
 
+// UpdateAliasStats refreshes cached alias counters after an alias list request.
+func (m *Manager) UpdateAliasStats(id string, total, active int) error {
+	return m.updateAccount(id, func(acc *Account) {
+		acc.AliasTotal = max(0, total)
+		acc.AliasActive = max(0, active)
+	})
+}
+
 // HMEClient 为指定账号创建一个新的 HME 客户端。
 // 必须有有效的 Cookie 才能使用 HME 功能。
 func (m *Manager) HMEClient(id string, verbose bool) (*hme.Client, error) {

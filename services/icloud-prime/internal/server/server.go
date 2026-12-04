@@ -11,6 +11,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -272,6 +273,8 @@ type hmeAliasCreator struct {
 	mgr *account.Manager
 }
 
+const maxActiveAliases = 500
+
 func (h hmeAliasCreator) CreateAlias(ctx context.Context, accountID, label string) (*createjob.CreateResult, error) {
 	_ = ctx
 	client, err := h.mgr.HMEClient(accountID, false)
@@ -279,10 +282,34 @@ func (h hmeAliasCreator) CreateAlias(ctx context.Context, accountID, label strin
 		return nil, err
 	}
 	before := maps.Clone(client.Cookies)
+	if aliases, listErr := client.ListAliases(); listErr == nil {
+		active := 0
+		for _, alias := range aliases {
+			if alias.Active {
+				active++
+			}
+		}
+		_ = h.mgr.UpdateAliasStats(accountID, len(aliases), active)
+		if active >= maxActiveAliases {
+			return nil, fmt.Errorf(
+				"%w: %d/%d",
+				createjob.ErrActiveAliasLimitReached,
+				active,
+				maxActiveAliases,
+			)
+		}
+	}
 	result, err := client.CreateAlias(label, 5)
 	_ = h.mgr.SaveCookiesIfUnchanged(accountID, before, client.Cookies)
 	if err != nil {
 		return nil, err
+	}
+	if accountInfo, ok := h.mgr.GetAccount(accountID); ok {
+		_ = h.mgr.UpdateAliasStats(
+			accountID,
+			accountInfo.AliasTotal+1,
+			accountInfo.AliasActive+1,
+		)
 	}
 	return &createjob.CreateResult{
 		Email:     result.Email,
@@ -315,7 +342,9 @@ func (s *Server) createAlias(c *gin.Context) {
 	if err != nil {
 		// 区分会话失效(需重新登录)与临时失败
 		msg := err.Error()
-		if errors.Is(err, createjob.ErrHourlyQuotaExceeded) {
+                if errors.Is(err, createjob.ErrActiveAliasLimitReached) {
+                        fail(c, http.StatusTooManyRequests, msg)
+                } else if errors.Is(err, createjob.ErrHourlyQuotaExceeded) {
 			fail(c, http.StatusTooManyRequests, msg)
 		} else if isSessionError(msg) {
 			fail(c, http.StatusUnauthorized, "iCloud 会话失效,请更新 Cookie: "+msg)
@@ -352,6 +381,8 @@ func (s *Server) createAliasBatch(c *gin.Context) {
 		msg := err.Error()
 		if strings.Contains(msg, "count") || strings.Contains(msg, "account_id") {
 			fail(c, http.StatusBadRequest, msg)
+                } else if errors.Is(err, createjob.ErrActiveAliasLimitReached) {
+                        fail(c, http.StatusTooManyRequests, msg)
 		} else if isSessionError(msg) {
 			fail(c, http.StatusUnauthorized, "iCloud 会话失效,请更新 Cookie: "+msg)
 		} else {
@@ -891,6 +922,13 @@ func (s *Server) listAliases(c *gin.Context) {
 		}
 		return
 	}
+        activeCount := 0
+        for _, alias := range aliases {
+                if alias.Active {
+                        activeCount++
+                }
+        }
+        _ = s.mgr.UpdateAliasStats(accountID, len(aliases), activeCount)
 	s.setCachedAliases(accountID, aliases)
 	ok(c, gin.H{
 		"account_id": accountID,

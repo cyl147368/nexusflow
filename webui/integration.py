@@ -822,6 +822,20 @@ def _is_quota_wait_error(message: str) -> bool:
     )
 
 
+def _is_alias_limit_error(message: str) -> bool:
+    text = str(message or "").lower()
+    return any(
+        marker in text
+        for marker in (
+            "active alias limit reached",
+            "隐藏邮箱活跃地址已达到上限",
+            "reached the limit of addresses",
+            "limit of addresses you can create",
+            "地址创建上限",
+        )
+    )
+
+
 def _preflight_registration_network(proxy: str) -> None:
     """Verify ChatGPT connectivity and oai-did before creating a hidden alias."""
     from http_client import create_http_session
@@ -1585,7 +1599,13 @@ def _run_pipeline(job_id: str) -> None:
             except Exception as exc:
                 message = str(exc)
                 lowered = message.lower()
-                category = "quota" if _is_quota_wait_error(message) else "network" if any(
+                category = (
+                    "alias_limit"
+                    if _is_alias_limit_error(message)
+                    else "quota"
+                    if _is_quota_wait_error(message)
+                    else "network"
+                    if any(
                     marker in lowered
                     for marker in (
                         "preflight",
@@ -1598,7 +1618,9 @@ def _run_pipeline(job_id: str) -> None:
                         "tls",
                         "cloudflare",
                     )
-                ) else "dependency"
+                    )
+                    else "dependency"
+                )
                 result = {
                     "ok": False,
                     "error": message,
@@ -1646,7 +1668,17 @@ def _run_pipeline(job_id: str) -> None:
                     _start_qualification(email, cfg)
             else:
                 category = str(result.get("category") or "unknown")
-                if category == "quota":
+                if category == "alias_limit":
+                    _pause_event.set()
+                    updates.update(
+                        status="paused",
+                        stage="alias_limit_reached",
+                        last_result="alias_limit",
+                        error=result.get("error") or "iCloud 活跃别名已达到上限",
+                        error_category="alias_limit",
+                        pause_requested_at=time.time(),
+                    )
+                elif category == "quota":
                     updates.update(
                         quota_wait_count=int(get_job().get("quota_wait_count") or 0) + 1,
                         stage="quota_wait",
@@ -1666,6 +1698,12 @@ def _run_pipeline(job_id: str) -> None:
                         error_category=category,
                     )
                 _set_job(**updates)
+                if category == "alias_limit":
+                    _log(
+                        "iCloud 活跃隐藏邮箱已达到 500 个上限；"
+                        "任务已暂停，请清理安全别名后恢复"
+                    )
+                    return
                 if category == "quota":
                     _log(
                         f"第 {attempt} 轮等待 iCloud 创建额度："
@@ -1702,7 +1740,7 @@ def _run_pipeline(job_id: str) -> None:
             if result.get("ok"):
                 delay = base_delay
             elif str(result.get("category") or "") == "quota":
-                delay = 15
+                delay = 3600
             else:
                 delay = min(900, max(base_delay, 15) * min(8, 1 + int(
                     get_job().get("consecutive_failures") or 1
