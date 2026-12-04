@@ -362,17 +362,24 @@ func (s *Scheduler) runJob(ctx context.Context, id string, at time.Time) {
 	result, err := s.creator.CreateAlias(ctx, accountID, labelFor(labelPrefix, nextIndex))
 	if err != nil {
 		s.limiter.Release(accountID, at, 1)
+		if errors.Is(err, ErrActiveAliasLimitReached) || isOfficialRateLimitError(err) {
+			s.updateJob(id, at, func(job *Job) {
+				if job.Status != StatusRunning {
+					return
+				}
+				job.Status = StatusPaused
+				job.LastError = err.Error()
+				job.NextRunAt = nil
+			})
+			return
+		}
 		if isTransientCreateError(err) {
 			s.updateJob(id, at, func(job *Job) {
 				if job.Status != StatusRunning {
 					return
 				}
 				job.LastError = err.Error()
-				if isOfficialRateLimitError(err) {
-					job.NextRunAt = timePtr(at.Add(15 * time.Second))
-				} else {
-					job.NextRunAt = timePtr(nextHour(at))
-				}
+				job.NextRunAt = timePtr(nextHour(at))
 			})
 			return
 		}
