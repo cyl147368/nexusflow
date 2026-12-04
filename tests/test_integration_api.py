@@ -863,6 +863,35 @@ class IntegrationApiTest(unittest.TestCase):
         self.assertEqual(job["stage"], "alias_limit_reached")
         self.assertEqual(job["error_category"], "alias_limit")
 
+    def test_restart_honors_persisted_creation_cooldown(self):
+        import time
+
+        from webui import integration
+
+        integration._job = None
+        integration._stop_event.clear()
+        integration._pause_event.clear()
+        integration._set_job(
+            id="cooldown-job",
+            status="running",
+            stage="cooling_down",
+            continuous=True,
+            next_cycle_at=time.time() + 120,
+            logs=[],
+        )
+        with (
+            patch.object(
+                integration,
+                "_sleep_interruptibly",
+                return_value=False,
+            ) as sleep,
+            patch.object(integration, "_run_cycle") as run_cycle,
+        ):
+            integration._run_pipeline("cooldown-job")
+
+        run_cycle.assert_not_called()
+        self.assertGreaterEqual(sleep.call_args.args[0], 110)
+
     def test_icloud_empty_trust_tokens_error_is_actionable(self):
         import io
         import urllib.error

@@ -814,6 +814,7 @@ def _is_quota_wait_error(message: str) -> bool:
         marker in text
         for marker in (
             "429",
+            "-41015",
             "额度",
             "creation limit",
             "reached the limit",
@@ -1220,7 +1221,7 @@ def _run_cycle(job_id: str, cfg: dict, *, resuming: bool = False) -> dict:
             if not _is_quota_wait_error(message):
                 raise
             raise IntegrationError(
-                "Apple 暂时限制隐藏邮箱创建额度，15 秒后自动重试"
+                "Apple 暂时限制隐藏邮箱创建额度，30 分钟后自动重试"
             ) from exc
     base_email = (created.get("email") or "").strip().lower()
     if not base_email:
@@ -1571,6 +1572,22 @@ def _run_pipeline(job_id: str) -> None:
         while True:
             if not _wait_while_paused():
                 break
+
+            current = get_job()
+            next_cycle_at = float(current.get("next_cycle_at") or 0)
+            remaining = next_cycle_at - time.time()
+            if remaining > 0:
+                wait_seconds = int(remaining)
+                _set_job(
+                    status="running",
+                    stage="cooling_down",
+                    message=f"{wait_seconds} 秒后开始下一轮（服务重启后继续等待）",
+                )
+                _log(
+                    f"服务恢复后继续等待冷却：{wait_seconds} 秒后开始下一轮"
+                )
+                if not _sleep_interruptibly(remaining):
+                    break
 
             cfg = db.get_integration_internal_config()
             continuous = bool(get_job().get("continuous", cfg.get("continuous", False)))
