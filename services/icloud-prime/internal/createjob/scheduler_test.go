@@ -517,7 +517,7 @@ func TestJobBacksOffAfterHTTP421WithoutStopping(t *testing.T) {
 	}
 }
 
-func TestOfficialAddressLimitPausesUntilAliasesAreFreed(t *testing.T) {
+func TestOfficialAddressLimitBacksOffAutomatically(t *testing.T) {
 	now := time.Date(2026, 8, 9, 10, 0, 0, 0, time.Local)
 	creator := &fakeCreator{
 		fail: errors.New("You have reached the limit of addresses you can create right now"),
@@ -535,11 +535,11 @@ func TestOfficialAddressLimitPausesUntilAliasesAreFreed(t *testing.T) {
 	if !ok {
 		t.Fatal("job missing")
 	}
-	if updated.NextRunAt != nil {
-		t.Fatalf("expected no automatic retry, got %v", updated.NextRunAt)
+	if updated.NextRunAt == nil || !updated.NextRunAt.Equal(now.Add(30*time.Minute)) {
+		t.Fatalf("expected automatic retry after 30 minutes, got %v", updated.NextRunAt)
 	}
-	if updated.Status != StatusPaused {
-		t.Fatalf("expected job to pause, got %s", updated.Status)
+	if updated.Status != StatusRunning {
+		t.Fatalf("expected job to keep running during quota cooldown, got %s", updated.Status)
 	}
 }
 

@@ -829,9 +829,6 @@ def _is_alias_limit_error(message: str) -> bool:
         for marker in (
             "active alias limit reached",
             "隐藏邮箱活跃地址已达到上限",
-            "reached the limit of addresses",
-            "limit of addresses you can create",
-            "地址创建上限",
         )
     )
 
@@ -1740,7 +1737,7 @@ def _run_pipeline(job_id: str) -> None:
             if result.get("ok"):
                 delay = base_delay
             elif str(result.get("category") or "") == "quota":
-                delay = 3600
+                delay = 30 * 60
             else:
                 delay = min(900, max(base_delay, 15) * min(8, 1 + int(
                     get_job().get("consecutive_failures") or 1

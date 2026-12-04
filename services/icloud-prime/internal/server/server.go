@@ -302,6 +302,13 @@ func (h hmeAliasCreator) CreateAlias(ctx context.Context, accountID, label strin
 	result, err := client.CreateAlias(label, 5)
 	_ = h.mgr.SaveCookiesIfUnchanged(accountID, before, client.Cookies)
 	if err != nil {
+			if hme.IsCreationLimitError(err) {
+				return nil, fmt.Errorf(
+					"%w: %v",
+					createjob.ErrAliasCreationThrottled,
+					err,
+				)
+			}
 		return nil, err
 	}
 	if accountInfo, ok := h.mgr.GetAccount(accountID); ok {
@@ -344,6 +351,8 @@ func (s *Server) createAlias(c *gin.Context) {
 		msg := err.Error()
                 if errors.Is(err, createjob.ErrActiveAliasLimitReached) {
                         fail(c, http.StatusTooManyRequests, msg)
+				} else if errors.Is(err, createjob.ErrAliasCreationThrottled) {
+					fail(c, http.StatusTooManyRequests, msg)
                 } else if errors.Is(err, createjob.ErrHourlyQuotaExceeded) {
 			fail(c, http.StatusTooManyRequests, msg)
 		} else if isSessionError(msg) {
@@ -383,6 +392,8 @@ func (s *Server) createAliasBatch(c *gin.Context) {
 			fail(c, http.StatusBadRequest, msg)
                 } else if errors.Is(err, createjob.ErrActiveAliasLimitReached) {
                         fail(c, http.StatusTooManyRequests, msg)
+				} else if errors.Is(err, createjob.ErrAliasCreationThrottled) {
+					fail(c, http.StatusTooManyRequests, msg)
 		} else if isSessionError(msg) {
 			fail(c, http.StatusUnauthorized, "iCloud 会话失效,请更新 Cookie: "+msg)
 		} else {

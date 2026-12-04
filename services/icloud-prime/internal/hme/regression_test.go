@@ -155,3 +155,33 @@ func TestListAliasesRejectsFailedOrMalformedResponses(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateAliasStopsImmediatelyOnCreationLimit(t *testing.T) {
+	reserveCalls := 0
+	c := &Client{
+		serviceURL: "https://p68-maildomainws.icloud.com",
+		clientID:   "test-client",
+		httpc: mockHTTP{do: func(req *http.Request) (*http.Response, error) {
+			switch {
+			case strings.HasSuffix(req.URL.Path, "/v1/hme/generate"):
+				return mockResponse(200, `{"success":true,"result":{"hme":"probe@icloud.com"}}`), nil
+			case strings.HasSuffix(req.URL.Path, "/v1/hme/reserve"):
+				reserveCalls++
+				return mockResponse(
+					200,
+					`{"success":false,"error":{"errorCode":"-41015","errorMessage":"You have reached the limit of addresses you can create right now. Please try again later.","retryAfter":2}}`,
+				), nil
+			default:
+				return nil, fmt.Errorf("unexpected request: %s", req.URL)
+			}
+		}},
+	}
+
+	_, err := c.CreateAlias("test", 5)
+	if err == nil || !IsCreationLimitError(err) {
+		t.Fatalf("expected creation limit error, got %v", err)
+	}
+	if reserveCalls != 1 {
+		t.Fatalf("expected one reserve attempt, got %d", reserveCalls)
+	}
+}

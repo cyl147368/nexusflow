@@ -15,6 +15,7 @@ import (
 const hourlyLimit = 5
 
 var (
+	ErrAliasCreationThrottled = errors.New("iCloud 暂时限制隐藏邮箱创建")
 	ErrHourlyQuotaExceeded     = errors.New("当前小时创建额度已用完")
 	ErrActiveAliasLimitReached = errors.New("隐藏邮箱活跃地址已达到上限")
 )
@@ -362,7 +363,7 @@ func (s *Scheduler) runJob(ctx context.Context, id string, at time.Time) {
 	result, err := s.creator.CreateAlias(ctx, accountID, labelFor(labelPrefix, nextIndex))
 	if err != nil {
 		s.limiter.Release(accountID, at, 1)
-		if errors.Is(err, ErrActiveAliasLimitReached) || isOfficialRateLimitError(err) {
+		if errors.Is(err, ErrActiveAliasLimitReached) {
 			s.updateJob(id, at, func(job *Job) {
 				if job.Status != StatusRunning {
 					return
@@ -370,6 +371,16 @@ func (s *Scheduler) runJob(ctx context.Context, id string, at time.Time) {
 				job.Status = StatusPaused
 				job.LastError = err.Error()
 				job.NextRunAt = nil
+			})
+			return
+		}
+		if errors.Is(err, ErrAliasCreationThrottled) || isOfficialRateLimitError(err) {
+			s.updateJob(id, at, func(job *Job) {
+				if job.Status != StatusRunning {
+					return
+				}
+				job.LastError = err.Error()
+				job.NextRunAt = timePtr(at.Add(30 * time.Minute))
 			})
 			return
 		}

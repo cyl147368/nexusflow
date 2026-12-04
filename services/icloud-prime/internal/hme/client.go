@@ -94,6 +94,18 @@ func isAuthenticationError(err error) bool {
 	return errors.As(err, &response) && (response.status == 401 || response.status == 403)
 }
 
+// IsCreationLimitError reports Apple's temporary Hide My Email creation
+// throttle. Retrying this immediately only generates more rejected requests.
+func IsCreationLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "-41015") ||
+		strings.Contains(message, "reached the limit of addresses you can create") ||
+		strings.Contains(message, "limit of addresses you can create right now")
+}
+
 // Client 是 iCloud Hide My Email 客户端。
 //
 // 一个 Client 对应一个 iCloud 账号。通过传入的 Cookie 维持会话,
@@ -581,7 +593,7 @@ func (c *Client) CreateAlias(label string, maxRetries int) (*CreateResult, error
 		if err != nil {
 			lastErr = fmt.Errorf("generate 失败: %w", err)
 			c.log("%s", lastErr)
-			if isAuthenticationError(err) {
+			if isAuthenticationError(err) || IsCreationLimitError(err) {
 				break
 			}
 			if attempt < maxRetries-1 {
@@ -594,7 +606,7 @@ func (c *Client) CreateAlias(label string, maxRetries int) (*CreateResult, error
 		if err != nil {
 			lastErr = err
 			c.log("reserve 失败: %s", lastErr)
-			if isAuthenticationError(err) {
+			if isAuthenticationError(err) || IsCreationLimitError(err) {
 				break
 			}
 			if attempt < maxRetries-1 {

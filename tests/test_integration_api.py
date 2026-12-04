@@ -811,13 +811,16 @@ class IntegrationApiTest(unittest.TestCase):
         ))
         self.assertFalse(integration._is_quota_wait_error("warmup failed"))
 
-    def test_active_alias_limit_pauses_instead_of_fast_retry(self):
+    def test_active_alias_limit_and_creation_throttle_are_separate(self):
         from webui import integration
 
         self.assertTrue(integration._is_alias_limit_error(
             "HTTP 429: 隐藏邮箱活跃地址已达到上限: 546/500"
         ))
-        self.assertTrue(integration._is_alias_limit_error(
+        self.assertTrue(integration._is_quota_wait_error(
+            "You have reached the limit of addresses you can create"
+        ))
+        self.assertFalse(integration._is_alias_limit_error(
             "You have reached the limit of addresses you can create"
         ))
         self.assertFalse(integration._is_alias_limit_error("warmup failed"))
