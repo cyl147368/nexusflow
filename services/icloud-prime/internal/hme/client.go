@@ -70,6 +70,25 @@ func (e *responseError) Error() string {
 	return fmt.Sprintf("HTTP %d: %s", e.status, e.body)
 }
 
+// apiErrorDetail keeps the complete application-level error object returned
+// by iCloud. The ready-made errorMessage is sometimes only
+// "Error Description not available", while sibling fields still identify the
+// actual rejection reason.
+func apiErrorDetail(parsed gjson.Result) string {
+	detail := strings.TrimSpace(parsed.Get("error").Raw)
+	if detail == "" {
+		detail = strings.TrimSpace(parsed.Get("error.errorMessage").String())
+	}
+	if detail == "" {
+		detail = "unknown"
+	}
+	const maxDetailLength = 4000
+	if len(detail) > maxDetailLength {
+		detail = detail[:maxDetailLength] + "...(truncated)"
+	}
+	return detail
+}
+
 func isAuthenticationError(err error) bool {
 	var response *responseError
 	return errors.As(err, &response) && (response.status == 401 || response.status == 403)
@@ -467,7 +486,7 @@ func (c *Client) ListAliases() ([]Alias, error) {
 	}
 	root := gjson.Parse(body)
 	if success := root.Get("success"); success.Exists() && !success.Bool() {
-		return nil, fmt.Errorf("获取别名失败: %s", nonEmpty(root.Get("error.errorMessage").String(), "unknown"))
+		return nil, fmt.Errorf("获取别名失败: %s", apiErrorDetail(root))
 	}
 	if !root.Get("result.hmeEmails").IsArray() && !findFirstDictArray(root).IsArray() {
 		return nil, fmt.Errorf("invalid alias list response: missing hmeEmails")
@@ -489,8 +508,7 @@ func (c *Client) Generate() (string, error) {
 	}
 	parsed := gjson.Parse(body)
 	if !parsed.Get("success").Bool() {
-		errMsg := parsed.Get("error.errorMessage").String()
-		return "", fmt.Errorf("生成失败: %s", nonEmpty(errMsg, "unknown"))
+		return "", fmt.Errorf("生成失败: %s", apiErrorDetail(parsed))
 	}
 	hme := parsed.Get("result.hme").String()
 	if hme == "" {
@@ -524,8 +542,7 @@ func (c *Client) Reserve(hme, label string) (string, error) {
 	}
 	parsed := gjson.Parse(body)
 	if !parsed.Get("success").Bool() {
-		errMsg := parsed.Get("error.errorMessage").String()
-		return "", fmt.Errorf("保留失败: %s", nonEmpty(errMsg, "unknown"))
+		return "", fmt.Errorf("保留失败: %s", apiErrorDetail(parsed))
 	}
 	alias := hme
 	resultHme := parsed.Get("result.hme")
@@ -645,7 +662,7 @@ func (c *Client) Delete(anonymousID string) error {
 			return err
 		}
 		if !gjson.Get(body, "success").Bool() {
-			return fmt.Errorf("%s", gjson.Get(body, "error.errorMessage").String())
+			return fmt.Errorf("%s", apiErrorDetail(gjson.Parse(body)))
 		}
 	}
 	c.log("已删除")

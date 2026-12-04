@@ -2,7 +2,10 @@ package hme
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/tidwall/gjson"
 )
 
 func TestMailDomainRequestsUseJSONHeaders(t *testing.T) {
@@ -24,5 +27,39 @@ func TestGeneratePayloadIsEmptyObject(t *testing.T) {
 
 	if string(raw) != "{}" {
 		t.Fatalf("expected empty JSON object payload, got %s", raw)
+	}
+}
+
+func TestAPIErrorDetailPreservesStructuredErrorFields(t *testing.T) {
+	parsed := gjson.Parse(`{
+		"success": false,
+		"error": {
+			"errorMessage": "Error Description not available",
+			"errorCode": "THROTTLED",
+			"errorDescription": "account creation is temporarily blocked",
+			"requestInfo": [{"country": "DE"}]
+		},
+		"trustTokens": ["must-not-leak"]
+	}`)
+
+	detail := apiErrorDetail(parsed)
+	for _, want := range []string{
+		`"errorCode":"THROTTLED"`,
+		`"errorDescription":"account creation is temporarily blocked"`,
+		`"requestInfo":[{"country":"DE"}]`,
+	} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("error detail %q does not contain %q", detail, want)
+		}
+	}
+	if strings.Contains(detail, "must-not-leak") {
+		t.Fatalf("error detail leaked fields outside the error object: %q", detail)
+	}
+}
+
+func TestAPIErrorDetailFallsBackToErrorMessage(t *testing.T) {
+	parsed := gjson.Parse(`{"error":{"errorMessage":"plain failure"}}`)
+	if got := apiErrorDetail(parsed); got != `{"errorMessage":"plain failure"}` {
+		t.Fatalf("unexpected detail: %q", got)
 	}
 }
