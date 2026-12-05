@@ -811,6 +811,28 @@ def api_registered_team_promo_emails(
     }
 
 
+@app.post("/api/registered/salvage_invalid")
+def api_salvage_invalid_accounts(req: SalvageInvalidReq):
+    from . import salvage
+
+    try:
+        task = salvage.start(
+            delete_unrecoverable=req.delete_unrecoverable,
+            workers=req.workers,
+            proxy=req.proxy,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True, "task": task}
+
+
+@app.get("/api/registered/salvage_invalid/status")
+def api_salvage_invalid_status():
+    from . import salvage
+
+    return {"ok": True, "task": salvage.status()}
+
+
 @app.get("/api/registered/{email}")
 def api_registered_one(email: str):
     row = db.get_registered(email)
@@ -1288,6 +1310,13 @@ class CheckTeamPromoReq(BaseModel):
     workers: int = Field(3, ge=1, le=6, description="并行检测数")
 
 
+class SalvageInvalidReq(BaseModel):
+    delete_unrecoverable: bool = False
+    workers: int = Field(2, ge=1, le=4)
+    proxy: str = ""
+    limit: int = Field(0, ge=0, le=50000)
+
+
 class PlusScheduleReq(BaseModel):
     enabled: Optional[bool] = None
     interval_hours: Optional[float] = Field(None, ge=0.25, le=168)
@@ -1359,7 +1388,8 @@ def api_refresh_external_tokens(req: ExternalRefreshReq):
 
     result = external_tokens.refresh_external_inputs(
         req.text,
-        proxy=req.proxy,
+            proxy=req.proxy,
+            limit=req.limit,
         workers=req.workers,
         validate=req.verify_at,
     )
