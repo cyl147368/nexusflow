@@ -820,6 +820,7 @@ def api_salvage_invalid_accounts(req: SalvageInvalidReq):
             delete_unrecoverable=req.delete_unrecoverable,
             workers=req.workers,
             proxy=req.proxy,
+            limit=req.limit,
         )
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -1388,8 +1389,7 @@ def api_refresh_external_tokens(req: ExternalRefreshReq):
 
     result = external_tokens.refresh_external_inputs(
         req.text,
-            proxy=req.proxy,
-            limit=req.limit,
+        proxy=req.proxy,
         workers=req.workers,
         validate=req.verify_at,
     )
