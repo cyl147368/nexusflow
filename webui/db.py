@@ -946,13 +946,80 @@ def update_registered_check(email: str, key: str, info: dict) -> None:
             extra = json.loads(row["extra_json"])
         except Exception:
             extra = {}
-    extra[str(key)] = info
+    key = str(key)
+    if info.get("preserve_previous"):
+        extra[f"{key}_error"] = info
+    else:
+        extra[key] = info
+        extra.pop(f"{key}_error", None)
     with _lock:
         con.execute(
             "UPDATE registered SET extra_json=? WHERE email=?",
             (json.dumps(extra, ensure_ascii=False), email),
         )
         con.commit()
+
+
+def repair_environmental_check_failures() -> dict:
+    """Remove stale token_invalid verdicts caused by local OTP/network failures."""
+    markers = (
+        "icloud 中转 otp 超时",
+        "timeouterror",
+        "timed out",
+        "timeout",
+        "connection",
+        "connect error",
+        "transport",
+        "proxy",
+        "代理",
+        "邮箱 otp 超时",
+    )
+    repaired: dict[str, int] = {
+        "plus_check": 0,
+        "team_promo_check": 0,
+        "accounts": 0,
+    }
+    with _lock, closing(_conn()) as con:
+        rows = con.execute(
+            "SELECT email, extra_json FROM registered "
+            "WHERE extra_json LIKE '%\"token_invalid\"%'"
+        ).fetchall()
+        for row in rows:
+            try:
+                extra = json.loads(row["extra_json"] or "{}")
+            except Exception:
+                continue
+            if not isinstance(extra, dict):
+                continue
+            changed = False
+            for key in ("plus_check", "team_promo_check"):
+                check = extra.get(key)
+                if not isinstance(check, dict):
+                    continue
+                if str(check.get("status") or "") != "token_invalid":
+                    continue
+                error = str(check.get("refresh_error") or "").lower()
+                if not error or not any(marker in error for marker in markers):
+                    continue
+                error_info = dict(check)
+                error_info.update(
+                    status="verification_failed",
+                    label="暂未验证",
+                    preserve_previous=True,
+                )
+                extra[f"{key}_error"] = error_info
+                extra.pop(key, None)
+                repaired[key] += 1
+                changed = True
+            if changed:
+                con.execute(
+                    "UPDATE registered SET extra_json=? WHERE email=?",
+                    (json.dumps(extra, ensure_ascii=False), row["email"]),
+                )
+                repaired["accounts"] += 1
+        if repaired["accounts"]:
+            con.commit()
+    return repaired
 
 
 def update_plus_check(email: str, plus_info: dict) -> None:
@@ -1112,6 +1179,8 @@ def _registered_where(
         # token_invalid 从 2026-08-10 起会写库，得能筛出来，否则等于埋了：
         # 它既不在 unchecked 里（已有结论），又不在 free/plus/banned 里。
         clauses.append("extra_json LIKE '%\"token_invalid\"%'")
+    elif filt == "verification_failed":
+        clauses.append("extra_json LIKE '%\"verification_failed\"%'")
     elif filt == "team_eligible":
         clauses.append("extra_json LIKE '%\"team_eligible\"%'")
     elif filt == "team_unchecked":
@@ -1176,14 +1245,18 @@ def list_registered(
     for r in raw_rows:
         d = dict(r)
         plus = None
+        plus_error = None
         team_promo = None
+        team_promo_error = None
         credential_source = "registration"
         credential_source_label = "自动注册"
         if d.get("extra_json"):
             try:
                 extra = json.loads(d["extra_json"])
                 plus = extra.get("plus_check")
+                plus_error = extra.get("plus_check_error")
                 team_promo = extra.get("team_promo_check")
+                team_promo_error = extra.get("team_promo_check_error")
                 credential_source = (
                     extra.get("credential_source") or credential_source
                 )
@@ -1194,7 +1267,9 @@ def list_registered(
             except Exception:
                 pass
         d["plus_check"] = plus
+        d["plus_check_error"] = plus_error
         d["team_promo_check"] = team_promo
+        d["team_promo_check_error"] = team_promo_error
         d["credential_source"] = credential_source
         d["credential_source_label"] = credential_source_label
         d.pop("extra_json", None)
@@ -1246,6 +1321,9 @@ def list_registered_full(
         ),
         "banned": "r.extra_json LIKE '%\"banned\"%'",
         "token_invalid": "r.extra_json LIKE '%\"token_invalid\"%'",
+        "verification_failed": (
+            "r.extra_json LIKE '%\"verification_failed\"%'"
+        ),
         "team_eligible": "r.extra_json LIKE '%\"team_eligible\"%'",
         "team_unchecked": (
             "(r.extra_json IS NULL "

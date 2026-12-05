@@ -273,6 +273,7 @@ class TeamScheduler:
             "ineligible": 0,
             "banned": 0,
             "token_invalid": 0,
+            "verification_failed": 0,
             "errors": 0,
             "batches": 0,
         }
@@ -326,6 +327,8 @@ class TeamScheduler:
                             counts["banned"] += 1
                         elif status == "token_invalid":
                             counts["token_invalid"] += 1
+                        elif status == "verification_failed":
+                            counts["verification_failed"] += 1
                         elif status == "error":
                             error_count += 1
                             counts["errors"] += 1
@@ -359,6 +362,7 @@ class TeamScheduler:
                 + counts["ineligible"]
                 + counts["banned"]
                 + counts["token_invalid"]
+                + counts["verification_failed"]
             )
             if counts["errors"] and conclusive == 0:
                 raise RuntimeError(

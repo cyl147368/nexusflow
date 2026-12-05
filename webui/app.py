@@ -85,12 +85,22 @@ def resume_integration_job():
     registrar.fail_orphaned_runs()
     integration.resume_pending()
     registrar.resume_recovery_batches()
+    repaired = db.repair_environmental_check_failures()
+    if repaired.get("accounts"):
+        logger.info(
+            "[checks] repaired environmental failures: "
+            "accounts=%s plus=%s team=%s",
+            repaired["accounts"],
+            repaired["plus_check"],
+            repaired["team_promo_check"],
+        )
     PLUS_SCHEDULER.start(
         lambda emails, proxy, workers: api_check_plus_fast(
             CheckPlusReq(
                 emails=emails,
                 proxy=proxy,
                 workers=workers,
+                allow_relogin=False,
             )
         )
     )
@@ -99,6 +109,7 @@ def resume_integration_job():
             CheckTeamPromoReq(
                 emails=emails,
                 workers=workers,
+                allow_relogin=False,
             )
         )
     )
@@ -1265,12 +1276,14 @@ def api_update_credentials(req: UpdateCredReq):
 
 
 class CheckPlusReq(BaseModel):
+    allow_relogin: bool = True
     emails: list[str] = Field(..., description="要检查的邮箱列表")
     proxy: str = Field("", description="查询代理，留空直连")
     workers: int = Field(3, ge=1, le=6, description="并行检测数")
 
 
 class CheckTeamPromoReq(BaseModel):
+    allow_relogin: bool = True
     emails: list[str] = Field(..., description="要检查 Team 优惠的邮箱列表")
     workers: int = Field(3, ge=1, le=6, description="并行检测数")
 
@@ -1413,6 +1426,7 @@ def _refresh_access_token_for_retry(
     proxy: str,
     log: logging.Logger,
     tag: str,
+    allow_relogin: bool = True,
 ) -> tuple[dict | None, str]:
     """Refresh one account's AT and return the updated credential row."""
     from . import token_refresh
@@ -1443,6 +1457,14 @@ def _refresh_access_token_for_retry(
         proxy.strip() or None,
     )
     if not validation.get("ok"):
+        if not allow_relogin:
+            error = (
+                "刷新后的 AT 仍不可用 "
+                f"(HTTP {validation.get('status') or 0})；"
+                "定时检测已跳过密码/邮箱 OTP 重新登录"
+            )
+            log.warning(f"[{tag}] {email} {error}")
+            return None, error
         log.warning(
             "[%s] %s Session Token 新 AT 仍不可用 (HTTP %s)，改走密码重新登录",
             tag,
@@ -1810,6 +1832,7 @@ def api_check_plus(req: CheckPlusReq):
                         proxy,
                         log,
                         "check_plus",
+                        allow_relogin=req.allow_relogin,
                     )
                     if refreshed:
                         at = str(refreshed.get("access_token") or "").strip()
@@ -1867,10 +1890,11 @@ def api_check_plus(req: CheckPlusReq):
                             continue
                     else:
                         results[email] = {
-                            "status": "token_invalid",
-                            "label": "登录凭证失效",
+                            "status": "verification_failed",
+                            "label": "暂未验证",
                             "refresh_attempted": True,
                             "refresh_error": refresh_error,
+                            "preserve_previous": True,
                         }
                         continue
                 else:
@@ -2039,13 +2063,15 @@ def api_check_plus_fast(req: CheckPlusReq):
                         proxy,
                         log,
                         "check_plus",
+                        allow_relogin=req.allow_relogin,
                     )
                     if not refreshed:
                         return email, {
-                            "status": "token_invalid",
-                            "label": "登录凭证失效",
+                            "status": "verification_failed",
+                            "label": "暂未验证",
                             "refresh_attempted": True,
                             "refresh_error": refresh_error,
+                            "preserve_previous": True,
                         }, ""
                     access_token = str(
                         refreshed.get("access_token") or ""
@@ -2281,13 +2307,15 @@ def api_check_team_promo_fast(req: CheckTeamPromoReq):
                         "",
                         log,
                         "check_team_promo",
+                        allow_relogin=req.allow_relogin,
                     )
                     if not refreshed:
                         return email, {
-                            "status": "token_invalid",
-                            "label": "登录凭证失效",
+                            "status": "verification_failed",
+                            "label": "暂未验证",
                             "refresh_attempted": True,
                             "refresh_error": refresh_error,
+                            "preserve_previous": True,
                         }, ""
                     apply_refreshed_credential(refreshed)
                     try:
@@ -2373,13 +2401,15 @@ def api_check_team_promo_fast(req: CheckTeamPromoReq):
                     "",
                     log,
                     "check_team_promo",
+                    allow_relogin=req.allow_relogin,
                 )
                 if not refreshed:
                     return email, {
-                        "status": "token_invalid",
-                        "label": "登录凭证失效",
+                        "status": "verification_failed",
+                        "label": "暂未验证",
                         "refresh_attempted": True,
                         "refresh_error": refresh_error,
+                        "preserve_previous": True,
                     }, ""
                 apply_refreshed_credential(refreshed)
                 headers["ChatGPT-Account-ID"] = selected["id"]

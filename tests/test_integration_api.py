@@ -1528,6 +1528,92 @@ class IntegrationApiTest(unittest.TestCase):
         self.assertEqual(cred["access_token"], "relogin-at")
         relogin.assert_called_once_with("relogin-fallback@example.com", "")
 
+    def test_scheduled_refresh_skips_email_otp_relogin(self):
+        import logging
+
+        from webui.app import _refresh_access_token_for_retry
+
+        with (
+            patch(
+                "webui.token_refresh.refresh_registered_access_token",
+                return_value={"ok": True},
+            ),
+            patch(
+                "webui.token_refresh.validate_access_token",
+                return_value={"ok": False, "status": 401},
+            ),
+            patch("webui.db.get_registered") as get_registered,
+            patch(
+                "webui.token_refresh.relogin_registered_account",
+            ) as relogin,
+        ):
+            get_registered.return_value = {
+                "email": "scheduled@example.com",
+                "access_token": "still-revoked-at",
+            }
+            cred, error = _refresh_access_token_for_retry(
+                "scheduled@example.com",
+                "",
+                logging.getLogger("test"),
+                "scheduled",
+                allow_relogin=False,
+            )
+
+        self.assertIsNone(cred)
+        self.assertIn("定时检测", error)
+        relogin.assert_not_called()
+
+    def test_environmental_failure_preserves_previous_plus_result(self):
+        from webui import db
+
+        email = "preserve-plus@example.com"
+        db.save_registered({
+            "email": email,
+            "workflow_scope": "integration",
+            "access_token": "at",
+            "plus_check": {"status": "plus_eligible", "label": "可领Plus试用"},
+        })
+
+        db.update_plus_check(email, {
+            "status": "verification_failed",
+            "label": "暂未验证",
+            "refresh_error": "TimeoutError: iCloud 中转 OTP 超时 180s",
+            "preserve_previous": True,
+        })
+
+        saved = db.get_registered(email)["extra"]
+        self.assertEqual(saved["plus_check"]["status"], "plus_eligible")
+        self.assertEqual(
+            saved["plus_check_error"]["status"],
+            "verification_failed",
+        )
+
+    def test_repair_removes_environmental_token_invalid_verdict(self):
+        from webui import db
+
+        email = "repair-check@example.com"
+        db.save_registered({
+            "email": email,
+            "workflow_scope": "integration",
+            "access_token": "at",
+            "plus_check": {
+                "status": "token_invalid",
+                "label": "登录凭证失效",
+                "refresh_attempted": True,
+                "refresh_error": "TimeoutError: iCloud 中转 OTP 超时 180s",
+            },
+        })
+
+        repaired = db.repair_environmental_check_failures()
+
+        saved = db.get_registered(email)["extra"]
+        self.assertGreaterEqual(repaired["plus_check"], 1)
+        self.assertNotIn("plus_check", saved)
+        self.assertEqual(
+            saved["plus_check_error"]["status"],
+            "verification_failed",
+        )
+
     def test_check_plus_refreshes_revoked_at_and_retries(self):
         from webui import db
 

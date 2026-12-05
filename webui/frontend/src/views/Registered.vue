@@ -87,6 +87,7 @@ let loadSequence = 0
 
 const PLUS_TYPE = {
   plus_eligible: 'success', plus_active: 'primary', free: 'warning',
+  verification_failed: 'warning',
   // token_invalid（401 且响应体没有封号措辞）仍与 banned 分开显示——判据不同，
   // 不能混成一个。但配色从橙改红：AT 未到期却 401 = 被吊销，实测多半就是封号，
   // 橙色（=号还在）会让主人以为重新登录就能救回来。
@@ -96,12 +97,19 @@ const PLUS_TYPE = {
 const TEAM_TYPE = {
   team_eligible: 'success',
   team_ineligible: 'warning',
+  verification_failed: 'warning',
   banned: 'danger',
   token_invalid: 'danger',
   error: 'danger',
 }
 function plusOf(row) { return row.plus_check || null }
 function teamOf(row) { return row.team_promo_check || null }
+function checkErrorReason(row, key) {
+  const info = row[`${key}_error`]
+  if (!info) return ''
+  const reason = info.refresh_error || info.error || info.label || '暂未验证'
+  return `上次检测未能验证，保留历史结果。原因：${reason}`
+}
 function teamReason(row) {
   const info = teamOf(row)
   if (!info) return ''
@@ -367,6 +375,7 @@ async function doCheck(mode) {
       note = response.note || note
     }
     let plus = 0, free = 0, banned = 0, failed = 0, badToken = 0
+    let unverified = 0
     let noAt = 0, notFound = 0
     for (const [email, info] of Object.entries(merged)) {
       const row = rows.value.find((r) => r.email === email)
@@ -375,6 +384,7 @@ async function doCheck(mode) {
       else if (info.status === 'banned') banned++
       else if (info.status === 'free') free++
       else if (info.status === 'token_invalid') badToken++
+      else if (info.status === 'verification_failed') unverified++
       else if (info.status === 'no_at') noAt++
       else if (info.status === 'not_found') notFound++
       else if (info.status === 'error') failed++
@@ -385,6 +395,7 @@ async function doCheck(mode) {
     // AT 没过期却 401 = 被吊销，大概率就是封号，不该再说得像只是要重新登录。
     const parts = [`本次检测: ${plus} 可领Plus, ${free} Free, ${banned} 封号`]
     if (badToken) parts.push(`${badToken} 个凭证失效（AT 被吊销，多半已封）`)
+    if (unverified) parts.push(`${unverified} 个暂未验证（刷新/邮箱链路失败）`)
     if (noAt) parts.push(`${noAt} 个无AT，已跳过`)
     if (notFound) parts.push(`${notFound} 个记录已不存在`)
     if (failed) parts.push(`${failed} 个没检测成`)
@@ -418,6 +429,7 @@ async function doTeamCheck(mode) {
       note = response.note || note
     }
     let eligible = 0, ineligible = 0, banned = 0, failed = 0, badToken = 0
+    let unverified = 0
     let noAt = 0, notFound = 0
     for (const [email, info] of Object.entries(merged)) {
       const row = rows.value.find((item) => item.email === email)
@@ -426,6 +438,7 @@ async function doTeamCheck(mode) {
       else if (info.status === 'team_ineligible') ineligible++
       else if (info.status === 'banned') banned++
       else if (info.status === 'token_invalid') badToken++
+      else if (info.status === 'verification_failed') unverified++
       else if (info.status === 'no_at') noAt++
       else if (info.status === 'not_found') notFound++
       else if (info.status === 'error') failed++
@@ -433,6 +446,7 @@ async function doTeamCheck(mode) {
     const parts = [`本次 Team 检测: ${eligible} 可领, ${ineligible} 不符合`]
     if (banned) parts.push(`${banned} 个封号`)
     if (badToken) parts.push(`${badToken} 个凭证失效`)
+    if (unverified) parts.push(`${unverified} 个暂未验证`)
     if (noAt) parts.push(`${noAt} 个无AT，已跳过`)
     if (notFound) parts.push(`${notFound} 个记录已不存在`)
     if (failed) parts.push(`${failed} 个没检测成`)
@@ -931,6 +945,7 @@ onDeactivated(() => {
           <el-option label="可领Team" value="team_eligible" />
           <el-option label="已封号" value="banned" />
           <el-option label="登录凭证失效" value="token_invalid" />
+          <el-option label="暂未验证" value="verification_failed" />
         </el-select>
         <el-select
           v-model="form.proxy" filterable clearable allow-create default-first-option
@@ -1048,13 +1063,27 @@ onDeactivated(() => {
         </el-table-column>
         <el-table-column label="Plus状态" width="120">
           <template #default="{ row }">
-            <StatusDot v-if="plusOf(row)" :type="PLUS_TYPE[plusOf(row).status] || 'info'" :text="plusOf(row).label" />
+            <el-tooltip
+              v-if="plusOf(row) && checkErrorReason(row, 'plus_check')"
+              :content="checkErrorReason(row, 'plus_check')"
+              placement="top"
+            >
+              <span><StatusDot :type="PLUS_TYPE[plusOf(row).status] || 'info'" :text="plusOf(row).label" /></span>
+            </el-tooltip>
+            <StatusDot v-else-if="plusOf(row)" :type="PLUS_TYPE[plusOf(row).status] || 'info'" :text="plusOf(row).label" />
             <span v-else class="hint">—</span>
           </template>
         </el-table-column>
         <el-table-column label="Team优惠" width="130">
           <template #default="{ row }">
-            <el-tooltip v-if="teamOf(row) && teamReason(row)" :content="teamReason(row)" placement="top">
+            <el-tooltip
+              v-if="teamOf(row) && checkErrorReason(row, 'team_promo_check')"
+              :content="checkErrorReason(row, 'team_promo_check')"
+              placement="top"
+            >
+              <span><StatusDot :type="TEAM_TYPE[teamOf(row).status] || 'info'" :text="teamOf(row).label" /></span>
+            </el-tooltip>
+            <el-tooltip v-else-if="teamOf(row) && teamReason(row)" :content="teamReason(row)" placement="top">
               <span><StatusDot :type="TEAM_TYPE[teamOf(row).status] || 'info'" :text="teamOf(row).label" /></span>
             </el-tooltip>
             <StatusDot v-else-if="teamOf(row)" :type="TEAM_TYPE[teamOf(row).status] || 'info'" :text="teamOf(row).label" />
