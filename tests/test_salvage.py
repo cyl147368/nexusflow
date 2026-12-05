@@ -4,7 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 from webui import db, salvage
+from webui.app import app
 
 
 class SalvageTest(unittest.TestCase):
@@ -85,6 +88,31 @@ class SalvageTest(unittest.TestCase):
         self.assertIsNotNone(db.get_registered("recovered@example.com"))
         self.assertIsNotNone(db.get_registered("retry@example.com"))
         self.assertIsNotNone(db.get_registered("active@example.com"))
+
+    def test_salvage_endpoint_accepts_json_body(self):
+        client = TestClient(app)
+        with patch.object(
+            salvage,
+            "start",
+            return_value={"status": "running", "total": 0},
+        ) as start:
+            response = client.post(
+                "/api/registered/salvage_invalid",
+                json={
+                    "delete_unrecoverable": False,
+                    "workers": 2,
+                    "proxy": "",
+                    "limit": 5,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        start.assert_called_once_with(
+            delete_unrecoverable=False,
+            workers=2,
+            proxy="",
+            limit=5,
+        )
 
 
 if __name__ == "__main__":

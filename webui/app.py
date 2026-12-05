@@ -811,6 +811,13 @@ def api_registered_team_promo_emails(
     }
 
 
+class SalvageInvalidReq(BaseModel):
+    delete_unrecoverable: bool = False
+    workers: int = Field(2, ge=1, le=4)
+    proxy: str = ""
+    limit: int = Field(0, ge=0, le=50000)
+
+
 @app.post("/api/registered/salvage_invalid")
 def api_salvage_invalid_accounts(req: SalvageInvalidReq):
     from . import salvage
@@ -1309,13 +1316,6 @@ class CheckTeamPromoReq(BaseModel):
     allow_relogin: bool = True
     emails: list[str] = Field(..., description="要检查 Team 优惠的邮箱列表")
     workers: int = Field(3, ge=1, le=6, description="并行检测数")
-
-
-class SalvageInvalidReq(BaseModel):
-    delete_unrecoverable: bool = False
-    workers: int = Field(2, ge=1, le=4)
-    proxy: str = ""
-    limit: int = Field(0, ge=0, le=50000)
 
 
 class PlusScheduleReq(BaseModel):
