@@ -962,18 +962,6 @@ def update_registered_check(email: str, key: str, info: dict) -> None:
 
 def repair_environmental_check_failures() -> dict:
     """Remove stale token_invalid verdicts caused by local OTP/network failures."""
-    markers = (
-        "icloud 中转 otp 超时",
-        "timeouterror",
-        "timed out",
-        "timeout",
-        "connection",
-        "connect error",
-        "transport",
-        "proxy",
-        "代理",
-        "邮箱 otp 超时",
-    )
     repaired: dict[str, int] = {
         "plus_check": 0,
         "team_promo_check": 0,
@@ -999,7 +987,7 @@ def repair_environmental_check_failures() -> dict:
                 if str(check.get("status") or "") != "token_invalid":
                     continue
                 error = str(check.get("refresh_error") or "").lower()
-                if not error or not any(marker in error for marker in markers):
+                if not error or check.get("refresh_attempted") is not True:
                     continue
                 error_info = dict(check)
                 error_info.update(

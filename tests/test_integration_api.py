@@ -1603,6 +1603,18 @@ class IntegrationApiTest(unittest.TestCase):
                 "refresh_error": "TimeoutError: iCloud 中转 OTP 超时 180s",
             },
         })
+        missing_password_email = "repair-missing-password@example.com"
+        db.save_registered({
+            "email": missing_password_email,
+            "workflow_scope": "integration",
+            "access_token": "at-two",
+            "plus_check": {
+                "status": "token_invalid",
+                "label": "登录凭证失效",
+                "refresh_attempted": True,
+                "refresh_error": "账号没有保存密码，无法重新登录",
+            },
+        })
 
         repaired = db.repair_environmental_check_failures()
 
@@ -1611,6 +1623,12 @@ class IntegrationApiTest(unittest.TestCase):
         self.assertNotIn("plus_check", saved)
         self.assertEqual(
             saved["plus_check_error"]["status"],
+            "verification_failed",
+        )
+        missing_password = db.get_registered(missing_password_email)["extra"]
+        self.assertNotIn("plus_check", missing_password)
+        self.assertEqual(
+            missing_password["plus_check_error"]["status"],
             "verification_failed",
         )
 
