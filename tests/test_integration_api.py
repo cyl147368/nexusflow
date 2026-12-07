@@ -559,7 +559,10 @@ class IntegrationApiTest(unittest.TestCase):
     def test_hashed_assets_are_gzipped_and_cached_immutably(self):
         from webui.app import STATIC_DIR
 
-        asset = next((STATIC_DIR / "assets").glob("index-*.js"))
+        asset = max(
+            (STATIC_DIR / "assets").glob("index-*.js"),
+            key=lambda path: path.stat().st_size,
+        )
         response = self.client.get(
             f"/static/assets/{asset.name}",
             headers={"Accept-Encoding": "gzip"},

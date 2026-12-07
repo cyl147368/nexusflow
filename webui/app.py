@@ -813,7 +813,7 @@ def api_registered_team_promo_emails(
 
 class SalvageInvalidReq(BaseModel):
     delete_unrecoverable: bool = False
-    workers: int = Field(2, ge=1, le=4)
+    workers: int = Field(2, ge=1, le=2)
     proxy: str = ""
     limit: int = Field(0, ge=0, le=50000)
 

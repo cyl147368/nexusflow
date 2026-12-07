@@ -272,7 +272,7 @@ def start(
         "deleted": 0,
         "kept_for_retry": 0,
         "delete_unrecoverable": bool(delete_unrecoverable),
-        "workers": max(1, min(4, int(workers))),
+        "workers": max(1, min(2, int(workers))),
         "proxy": bool(str(proxy or "").strip()),
         "limit": max(0, int(limit)),
         "error": "",

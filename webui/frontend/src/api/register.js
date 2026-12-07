@@ -53,7 +53,21 @@ export { bulkDeleteAccounts } from './accounts'
 
 // 批量导出：格式清单由后端 export_formats.py 提供，加格式前端不用改
 export const listExportFormats = () => http.get('/api/registered/export/formats')
-export const exportRegistered = (payload) => http.post('/api/registered/export', payload)
+export const exportRegistered = async (payload) => {
+  const retryable = !['st'].includes(String(payload?.format || ''))
+  let lastError
+  for (let attempt = 0; attempt < (retryable ? 2 : 1); attempt += 1) {
+    try {
+      return await http.post('/api/registered/export', payload)
+    } catch (error) {
+      lastError = error
+      const transient = error?.status === 502 || error?.status === 503
+      if (!retryable || !transient || attempt > 0) throw error
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+    }
+  }
+  throw lastError
+}
 
 export const checkPlus = (emails, proxy = '') =>
   http.post(
