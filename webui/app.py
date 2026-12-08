@@ -1353,6 +1353,35 @@ class UpdateCredReq(BaseModel):
     totp_secret: Optional[str] = Field(None, description="新 TOTP secret，None=不修改")
 
 
+class UpdateTokensReq(BaseModel):
+    email: str
+    access_token: str = ""
+    session_token: str = ""
+    refresh_token: str = ""
+    id_token: str = ""
+    method: str = "manual_import"
+
+
+@app.post("/api/registered/update_tokens")
+def api_update_tokens(req: UpdateTokensReq):
+    """Persist rotated credentials returned by Codex refresh/import workers."""
+    email = (req.email or "").strip().lower()
+    access_token = (req.access_token or "").strip()
+    if not email or not access_token:
+        raise HTTPException(400, "email 和 access_token 不能为空")
+    ok = db.update_registered_tokens(
+        email,
+        access_token,
+        session_token=req.session_token,
+        refresh_token=req.refresh_token,
+        id_token=req.id_token,
+        method=req.method,
+    )
+    if not ok:
+        raise HTTPException(404, f"未找到已注册账号: {email}")
+    return {"ok": True, "email": email}
+
+
 @app.post("/api/registered/update_credentials")
 def api_update_credentials(req: UpdateCredReq):
     """手动修正已注册账号的密码 / TOTP secret。
