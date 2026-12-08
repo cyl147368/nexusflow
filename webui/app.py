@@ -203,6 +203,10 @@ class RecoveryBatchReq(BaseModel):
 
 
 class ICloudRecoveryScanReq(BaseModel):
+    emails: list[str] = Field(
+        default_factory=list,
+        description="只处理这些邮箱；留空则扫描全部 iCloud 别名",
+    )
     proxy: str = ""
     otp_timeout: int = 180
     want_2fa: bool = True
@@ -639,7 +643,7 @@ def api_recovery_scan_icloud(req: ICloudRecoveryScanReq):
         "rotate_proxy": req.rotate_proxy,
     }
     try:
-        job = integration.start_icloud_recovery_scan(options)
+        job = integration.start_icloud_recovery_scan(options, req.emails)
     except Exception as exc:
         raise HTTPException(400, str(exc)) from exc
     batch_id = str(job.get("id") or "")

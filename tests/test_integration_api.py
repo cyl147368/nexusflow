@@ -2180,12 +2180,69 @@ class IntegrationApiTest(unittest.TestCase):
         ) as start:
             response = self.client.post(
                 "/api/recovery/scan_icloud",
-                json={"want_2fa": True, "otp_timeout": 180},
+                json={
+                    "emails": ["target@example.com"],
+                    "want_2fa": True,
+                    "otp_timeout": 180,
+                },
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["batch_id"], "scan-batch")
         self.assertEqual(response.json()["status"], "preparing")
         self.assertTrue(start.call_args.args[0]["want_2fa"])
+        self.assertEqual(start.call_args.args[1], ["target@example.com"])
+
+    def test_icloud_recovery_scan_can_target_selected_aliases(self):
+        from webui import integration
+
+        aliases = [
+            {"email": "keep@example.com"},
+            {"email": "other@example.com"},
+        ]
+        with (
+            patch.object(
+                integration,
+                "list_icloud_aliases",
+                return_value={"ok": True, "aliases": aliases},
+            ),
+            patch.object(
+                integration.db,
+                "get_integration_internal_config",
+                return_value={"icloud_account_id": "account"},
+            ),
+            patch.object(
+                integration.db,
+                "get_registered",
+                return_value=None,
+            ),
+            patch.object(
+                integration.db,
+                "get_account",
+                side_effect=lambda email: (
+                    {
+                        "email": email,
+                        "relay_url": "http://mail-hub/mail/keep",
+                    }
+                    if email == "keep@example.com"
+                    else None
+                ),
+            ),
+        ):
+            result = integration.prepare_icloud_recovery_items([
+                "keep@example.com",
+                "missing@example.com",
+            ])
+
+        self.assertEqual(result["requested"], 2)
+        self.assertEqual(result["matched"], 1)
+        self.assertEqual(
+            result["missing_requested"],
+            ["missing@example.com"],
+        )
+        self.assertEqual(
+            [item["email"] for item in result["items"]],
+            ["keep@example.com"],
+        )
 
     def test_icloud_recovery_prioritizes_known_accounts(self):
         from webui import integration

@@ -327,20 +327,29 @@ def list_icloud_aliases(account_id: str = "") -> dict:
     return {"ok": True, "account_id": account_id, "aliases": aliases or []}
 
 
-def prepare_icloud_recovery_items() -> dict:
-    """Attach mail-hub relay links to existing iCloud aliases lacking credentials."""
+def prepare_icloud_recovery_items(emails: list[str] | None = None) -> dict:
+    """Attach mail-hub relays to selected iCloud aliases lacking credentials."""
     cfg = db.get_integration_internal_config()
     account_id = str(cfg.get("icloud_account_id") or "").strip()
     if not account_id:
         raise IntegrationError("请先配置 iCloud 账号")
+    selected = {
+        str(email or "").strip().lower()
+        for email in (emails or [])
+        if str(email or "").strip()
+    }
     aliases = list_icloud_aliases(account_id).get("aliases") or []
     items: list[dict] = []
     imported = already_pooled = skipped_complete = 0
     errors: list[dict] = []
+    matched: set[str] = set()
     for alias in aliases:
         email = str(alias.get("email") or "").strip().lower()
         if "@" not in email:
             continue
+        if selected and email not in selected:
+            continue
+        matched.add(email)
         registered = db.get_registered(email) or {}
         if all(
             str(registered.get(key) or "").strip()
@@ -422,6 +431,9 @@ def prepare_icloud_recovery_items() -> dict:
     return {
         "ok": True,
         "aliases": len(aliases),
+        "requested": len(selected),
+        "matched": len(matched),
+        "missing_requested": sorted(selected - matched),
         "eligible": len(items),
         "known_accounts": known_accounts,
         "unknown_aliases": len(items) - known_accounts,
@@ -433,8 +445,16 @@ def prepare_icloud_recovery_items() -> dict:
     }
 
 
-def start_icloud_recovery_scan(options: dict) -> dict:
+def start_icloud_recovery_scan(
+    options: dict,
+    emails: list[str] | None = None,
+) -> dict:
     """Prepare existing iCloud aliases in the background, then start recovery."""
+    selected = [
+        str(email or "").strip().lower()
+        for email in (emails or [])
+        if str(email or "").strip()
+    ]
     scan_id = uuid.uuid4().hex[:12]
     job = {
         "id": scan_id,
@@ -449,13 +469,17 @@ def start_icloud_recovery_scan(options: dict) -> dict:
         "failure_count": 0,
         "created_at": time.time(),
         "updated_at": time.time(),
-        "message": "正在扫描 iCloud 隐藏邮箱并补建中转取件链接",
+        "message": (
+            f"正在准备指定的 {len(selected)} 个 iCloud 邮箱并补建中转取件链接"
+            if selected
+            else "正在扫描 iCloud 隐藏邮箱并补建中转取件链接"
+        ),
     }
     db.save_recovery_batch(job)
 
     def worker() -> None:
         try:
-            scan = prepare_icloud_recovery_items()
+            scan = prepare_icloud_recovery_items(selected)
             items = scan.get("items") or []
             job.update(
                 scan=scan,
