@@ -281,6 +281,24 @@ def recover_account(
     except Exception as exc:
         first_error = str(exc)
         first_login_error = first_error
+        if "password_already_set" in first_error.lower():
+            payload = dict(getattr(exc, "payload", {}) or {})
+            if (
+                int(payload.get("access_token_len") or 0) > 0
+                and int(payload.get("session_token_len") or 0) > 0
+            ):
+                payload.update({
+                    "ok": True,
+                    "partial": True,
+                    "recovery_status": "credentials_recovered_password_unknown",
+                    "password_status": "existing_unknown",
+                    "error": "",
+                })
+                emit_log(
+                    "邮箱 OTP 和 TOTP 已验证并取得 AT/ST；"
+                    "服务端已有密码，旧密码无法从服务端取回"
+                )
+                return payload
         if (
             "username_not_found" in first_error.lower()
             or _mail_wait_failure(first_error)

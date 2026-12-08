@@ -2451,6 +2451,56 @@ class IntegrationApiTest(unittest.TestCase):
             registrar._recovery_retry_kind("username_not_found"),
             "",
         )
+        self.assertEqual(
+            registrar._recovery_retry_kind(
+                "密码重置失败: HTTP 409 invalid_state; "
+                "密码设置失败: password_already_set"
+            ),
+            "",
+        )
+
+    def test_recovery_accepts_saved_tokens_for_existing_password(self):
+        from webui import account_recovery
+        from webui.account_recovery import RecoveryError
+
+        payload = {
+            "email": "existing-password@example.com",
+            "partial": True,
+            "password_status": "failed",
+            "two_fa_status": "existing",
+            "access_token_len": 2000,
+            "session_token_len": 4300,
+            "refresh_token_len": 0,
+        }
+        with (
+            patch.object(
+                account_recovery,
+                "_recover_account_login_first",
+                side_effect=RecoveryError(
+                    "密码设置失败: password_already_set",
+                    payload=payload,
+                ),
+            ),
+            patch.object(
+                account_recovery,
+                "create_mail_provider",
+            ) as create_mail,
+        ):
+            result = account_recovery.recover_account(
+                {"email": "existing-password@example.com"},
+                {
+                    "relay_url": "https://mail.example/existing",
+                    "want_2fa": True,
+                },
+            )
+
+        create_mail.assert_not_called()
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            result["recovery_status"],
+            "credentials_recovered_password_unknown",
+        )
+        self.assertEqual(result["password_status"], "existing_unknown")
 
     def test_recovery_stops_after_login_and_reset_fail_without_third_attempt(self):
         from webui import account_recovery

@@ -169,6 +169,11 @@ def _is_rate_limit_error(message: str) -> bool:
 
 def _recovery_retry_kind(message: str) -> str:
     """Return the retry strategy for transient recovery failures."""
+    if "password_already_set" in str(message or "").lower():
+        # The email/TOTP login already succeeded and saved the available
+        # credentials. Repeating OTP only creates more messages and cannot
+        # reveal or reset the unknown existing password.
+        return ""
     if _is_rate_limit_error(message):
         return "rate_limit"
     if classify_error(message) == "network":
