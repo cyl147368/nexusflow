@@ -34,6 +34,29 @@ def _mail_wait_failure(message: str) -> bool:
     )
 
 
+def _recovery_env_overrides(
+    otp_timeout: int,
+    *,
+    want_codex_rt: bool,
+) -> dict[str, str]:
+    """Build auth-flow flags for credential recovery.
+
+    Password/2FA repair needs the normal ChatGPT web session.  A Codex token
+    exchange is intentionally opt-in because it may hit add-phone and is only
+    required by downstream Codex clients such as sub2api.
+    """
+    return {
+        "WEBUI_ALLOW_LOGIN": "1",
+        "OTP_TIMEOUT": str(otp_timeout),
+        "OTP_MAX_DELIVERIES": "3",
+        "SKIP_OAUTH_TOKEN_EXCHANGE": "1",
+        "OAUTH_CODEX_RT_EXCHANGE": "1" if want_codex_rt else "0",
+        # The ChatGPT callback is consumed first.  Once the web session exists,
+        # the independent Codex authorize link has the most reliable state.
+        "OAUTH_CODEX_RT_BEFORE_CALLBACK": "0",
+    }
+
+
 def _result_payload(d: dict) -> dict:
     return {
         "email": d.get("email") or "",
@@ -109,17 +132,15 @@ def _recover_account_login_first(
     cfg = Config()
     cfg.proxy = str(options.get("proxy") or "").strip() or None
     otp_timeout = max(30, int(options.get("otp_timeout") or 180))
-    env_overrides = {
-        "WEBUI_ALLOW_LOGIN": "1",
-        "OTP_TIMEOUT": str(otp_timeout),
-        "OTP_MAX_DELIVERIES": "3",
-        # Recovery only needs session + access token to repair the password.
-        # Codex RT commonly hits add-phone and can add minutes of pointless
-        # waiting before the recovery flow reaches password/add.
-        "SKIP_OAUTH_TOKEN_EXCHANGE": "1",
-        "OAUTH_CODEX_RT_EXCHANGE": "0",
-        "OAUTH_CODEX_RT_BEFORE_CALLBACK": "0",
-    }
+    want_codex_rt = bool(options.get("want_codex_rt"))
+    env_overrides = _recovery_env_overrides(
+        otp_timeout,
+        want_codex_rt=want_codex_rt,
+    )
+    totp_env_overrides = _recovery_env_overrides(
+        otp_timeout,
+        want_codex_rt=False,
+    )
     previous = db.get_registered(email) or {}
     existing_password = str(previous.get("password") or "")
     flow = AuthFlow(
@@ -225,7 +246,7 @@ def _recover_account_login_first(
                     email,
                     data.get("password") or "",
                     mail_provider=mail,
-                    env_overrides=env_overrides,
+                    env_overrides=totp_env_overrides,
                 )
                 if totp_info and totp_info.get("secret"):
                     data["totp_secret"] = totp_info["secret"]
@@ -350,19 +371,16 @@ def recover_account(
     cfg = Config()
     cfg.proxy = str(options.get("proxy") or "").strip() or None
     otp_timeout = max(30, int(options.get("otp_timeout") or 180))
+    want_codex_rt = bool(options.get("want_codex_rt"))
     previous = db.get_registered(email) or {}
 
     def new_flow() -> AuthFlow:
         return AuthFlow(
             cfg,
-            env_overrides={
-                "WEBUI_ALLOW_LOGIN": "1",
-                "OTP_TIMEOUT": str(otp_timeout),
-                "OTP_MAX_DELIVERIES": "3",
-                "SKIP_OAUTH_TOKEN_EXCHANGE": "1",
-                "OAUTH_CODEX_RT_EXCHANGE": "0",
-                "OAUTH_CODEX_RT_BEFORE_CALLBACK": "0",
-            },
+            env_overrides=_recovery_env_overrides(
+                otp_timeout,
+                want_codex_rt=want_codex_rt,
+            ),
             account_callback=lambda _email: {
                 "password": previous.get("password") or "",
                 "totp_secret": previous.get("totp_secret") or "",
@@ -491,13 +509,10 @@ def recover_account(
                     email,
                     data.get("password") or "",
                     mail_provider=mail,
-                    env_overrides={
-                        "WEBUI_ALLOW_LOGIN": "1",
-                        "OTP_TIMEOUT": str(otp_timeout),
-                        "SKIP_OAUTH_TOKEN_EXCHANGE": "1",
-                        "OAUTH_CODEX_RT_EXCHANGE": "0",
-                        "OAUTH_CODEX_RT_BEFORE_CALLBACK": "0",
-                    },
+                    env_overrides=_recovery_env_overrides(
+                        otp_timeout,
+                        want_codex_rt=False,
+                    ),
                 )
                 if totp_info and totp_info.get("secret"):
                     data["totp_secret"] = totp_info["secret"]

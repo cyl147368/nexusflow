@@ -28,6 +28,7 @@ const recoverySource = ref('pool')
 const recoveryRelay = ref('')
 const recoveryPassword = ref('qweasd123456')
 const recoveryWant2fa = ref(true)
+const recoveryWantCodexRt = ref(false)
 const recoveryScope = ref('legacy')
 const recoveryAccounts = ref([])
 const recoveryBusy = ref(false)
@@ -140,6 +141,7 @@ async function scanAndRecoverICloud() {
       proxy: proxyText(form.value),
       otp_timeout: parseInt(form.value.otpTimeout, 10) || 180,
       want_2fa: recoveryWant2fa.value,
+      want_codex_rt: recoveryWantCodexRt.value,
       new_password: recoveryPassword.value.trim(),
       rotate_proxy: true,
     })
@@ -233,6 +235,7 @@ async function runRecovery() {
       proxy: proxyText(form.value),
       otp_timeout: parseInt(form.value.otpTimeout, 10) || 180,
       want_2fa: recoveryWant2fa.value,
+      want_codex_rt: recoveryWantCodexRt.value,
       new_password: recoveryPassword.value.trim(),
       workflow_scope: recoveryScope.value,
     })
@@ -423,6 +426,12 @@ async function runRecovery() {
               <div style="display: flex; align-items: center; gap: 10px">
                 <el-switch v-model="recoveryWant2fa" />
                 <span>缺少 2FA 时自动绑定 TOTP</span>
+              </div>
+              <div
+                style="display: flex; align-items: center; gap: 10px; margin-top: 10px"
+              >
+                <el-switch v-model="recoveryWantCodexRt" />
+                <span>同时获取 Codex RT（导入 SUB2API 必需）</span>
               </div>
             </el-form-item>
             <el-button
