@@ -169,47 +169,51 @@ def _recover_account_login_first(
     data["credential_source_label"] = "邮箱验证码找回"
     data["recovered_at"] = time.time()
 
-    new_password = str(options.get("new_password") or "").strip()
-    if not new_password:
-        new_password = AuthFlow._random_password()
-    # Do not persist a password until OpenAI confirms password/add; otherwise
-    # the UI would claim an empty-password account was repaired when it was not.
     data["password"] = previous.get("password") or ""
 
     errors: list[str] = []
     password_ok = False
-    emit_phase("resetting_password", {"email": email})
-    emit_log("登录成功，正在设置新密码")
-    try:
-        if existing_password:
-            password_response = {"mode": "existing"}
-        elif flow.password_login_required:
-            password_response = flow.set_or_reset_password(
-                email,
-                new_password,
-                has_existing_password=True,
+    want_password = bool(options.get("want_password", True))
+    password_status = "not_requested"
+    if want_password:
+        new_password = str(options.get("new_password") or "").strip()
+        if not new_password:
+            new_password = AuthFlow._random_password()
+        emit_phase("resetting_password", {"email": email})
+        emit_log("登录成功，正在设置新密码")
+        try:
+            if existing_password:
+                password_response = {"mode": "existing"}
+            elif flow.password_login_required:
+                password_response = flow.set_or_reset_password(
+                    email,
+                    new_password,
+                    has_existing_password=True,
+                )
+            else:
+                password_response = flow.add_password_via_reauth(
+                    email,
+                    new_password,
+                    mail_provider=mail,
+                    otp_timeout=otp_timeout,
+                )
+            password_ok = True
+            data["password"] = existing_password or new_password
+            password_status = password_response.get("mode") or "reset"
+            if existing_password:
+                emit_log("账号已有密码，跳过重复重置")
+            emit_log(
+                "已重置账号密码"
+                if password_status == "reset"
+                else "已为无密码账号设置新密码"
             )
-        else:
-            password_response = flow.add_password_via_reauth(
-                email,
-                new_password,
-                mail_provider=mail,
-                otp_timeout=otp_timeout,
-            )
-        password_ok = True
-        data["password"] = existing_password or new_password
-        data["password_status"] = password_response.get("mode") or "reset"
-        if existing_password:
-            emit_log("账号已有密码，跳过重复重置")
-        emit_log(
-            "已重置账号密码"
-            if data["password_status"] == "reset"
-            else "已为无密码账号设置新密码"
-        )
-    except Exception as exc:
-        errors.append(f"密码设置失败: {exc}")
-        data["password_status"] = "failed"
-        emit_log(f"密码设置失败: {exc}")
+        except Exception as exc:
+            errors.append(f"密码设置失败: {exc}")
+            password_status = "failed"
+            emit_log(f"密码设置失败: {exc}")
+    else:
+        emit_log("已请求仅补 Codex 凭证，跳过密码设置")
+    data["password_status"] = password_status
 
     totp_info = None
     two_fa_status = "not_requested"
@@ -302,6 +306,8 @@ def recover_account(
     except Exception as exc:
         first_error = str(exc)
         first_login_error = first_error
+        if not bool(options.get("want_password", True)):
+            raise
         if "password_already_set" in first_error.lower():
             payload = dict(getattr(exc, "payload", {}) or {})
             if (
@@ -372,6 +378,7 @@ def recover_account(
     cfg.proxy = str(options.get("proxy") or "").strip() or None
     otp_timeout = max(30, int(options.get("otp_timeout") or 180))
     want_codex_rt = bool(options.get("want_codex_rt"))
+    want_password = bool(options.get("want_password", True))
     previous = db.get_registered(email) or {}
 
     def new_flow() -> AuthFlow:
@@ -389,42 +396,45 @@ def recover_account(
 
     flow = new_flow()
 
-    new_password = str(options.get("new_password") or "").strip()
-    if not new_password:
-        new_password = AuthFlow._random_password()
+    new_password = ""
+    if want_password:
+        new_password = str(options.get("new_password") or "").strip()
+        if not new_password:
+            new_password = AuthFlow._random_password()
 
     errors: list[str] = []
     password_ok = False
-    password_status = "failed"
+    password_status = "not_requested" if not want_password else "failed"
     result = None
 
-    emit_phase("resetting_password", {"email": email})
-    emit_log("正在通过邮箱验证码重置密码")
-    try:
-        reset_info = flow.reset_password_with_email_otp(
-            mail,
-            email,
-            new_password,
-            timeout=otp_timeout,
-        )
-        password_ok = True
-        password_status = str(reset_info.get("mode") or "reset")
-        emit_log(
-            "账号密码已重置"
-            if password_status == "reset"
-            else "已为无密码账号设置密码"
-        )
-    except Exception as exc:
-        reset_error = f"密码重置失败: {exc}"
-        if "username_not_found" in str(exc).lower():
-            raise RecoveryError(
-                f"该邮箱没有可找回的 OpenAI 账号: {reset_error}"
-            ) from exc
-        if _mail_wait_failure(str(exc)):
-            emit_log(reset_error)
-            raise RecoveryError(reset_error) from exc
-        errors.append(reset_error)
-        emit_log(f"{reset_error}，尝试邮箱验证码登录后补设密码")
+    if want_password:
+        emit_phase("resetting_password", {"email": email})
+        emit_log("正在通过邮箱验证码重置密码")
+        try:
+            reset_info = flow.reset_password_with_email_otp(
+                mail,
+                email,
+                new_password,
+                timeout=otp_timeout,
+            )
+            password_ok = True
+            password_status = str(reset_info.get("mode") or "reset")
+            emit_log(
+                "账号密码已重置"
+                if password_status == "reset"
+                else "已为无密码账号设置密码"
+            )
+        except Exception as exc:
+            reset_error = f"密码重置失败: {exc}"
+            if "username_not_found" in str(exc).lower():
+                raise RecoveryError(
+                    f"该邮箱没有可找回的 OpenAI 账号: {reset_error}"
+                ) from exc
+            if _mail_wait_failure(str(exc)):
+                emit_log(reset_error)
+                raise RecoveryError(reset_error) from exc
+            errors.append(reset_error)
+            emit_log(f"{reset_error}，尝试邮箱验证码登录后补设密码")
 
     if password_ok:
         emit_phase("email_login", {"email": email})

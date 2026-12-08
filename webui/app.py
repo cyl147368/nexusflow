@@ -181,6 +181,7 @@ class RecoveryReq(BaseModel):
     otp_timeout: int = 180
     want_2fa: bool = True
     want_codex_rt: bool = False
+    want_password: bool = True
     new_password: str = ""
     workflow_scope: str = "legacy"
 
@@ -197,6 +198,7 @@ class RecoveryBatchReq(BaseModel):
     otp_timeout: int = 180
     want_2fa: bool = True
     want_codex_rt: bool = False
+    want_password: bool = True
     new_password: str = "qweasd123456"
     workflow_scope: str = "legacy"
     cool_down_seconds: int = 10
@@ -213,6 +215,7 @@ class ICloudRecoveryScanReq(BaseModel):
     otp_timeout: int = 180
     want_2fa: bool = True
     want_codex_rt: bool = False
+    want_password: bool = True
     new_password: str = "qweasd123456"
     cool_down_seconds: int = 10
     rotate_proxy: bool = True
@@ -549,6 +552,7 @@ def api_recovery_start(req: RecoveryReq):
         "otp_timeout": max(30, int(req.otp_timeout or 180)),
         "want_2fa": req.want_2fa,
         "want_codex_rt": req.want_codex_rt,
+        "want_password": req.want_password,
         "new_password": (req.new_password or "").strip(),
         "workflow_scope": scope,
     }
@@ -602,6 +606,7 @@ def api_recovery_batch_start(req: RecoveryBatchReq):
         "otp_timeout": max(30, int(req.otp_timeout or 180)),
         "want_2fa": req.want_2fa,
         "want_codex_rt": req.want_codex_rt,
+        "want_password": req.want_password,
         "new_password": (req.new_password or "").strip(),
         "workflow_scope": _workflow_scope(req.workflow_scope, "legacy"),
         "cool_down_seconds": max(5, int(req.cool_down_seconds or 10)),
@@ -643,6 +648,7 @@ def api_recovery_scan_icloud(req: ICloudRecoveryScanReq):
         "otp_timeout": max(30, int(req.otp_timeout or 180)),
         "want_2fa": req.want_2fa,
         "want_codex_rt": req.want_codex_rt,
+        "want_password": req.want_password,
         "new_password": (req.new_password or "").strip(),
         "workflow_scope": "integration",
         "cool_down_seconds": max(5, int(req.cool_down_seconds or 10)),

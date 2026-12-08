@@ -29,6 +29,7 @@ const recoveryRelay = ref('')
 const recoveryPassword = ref('qweasd123456')
 const recoveryWant2fa = ref(true)
 const recoveryWantCodexRt = ref(false)
+const recoveryWantPassword = ref(true)
 const recoveryScope = ref('legacy')
 const recoveryAccounts = ref([])
 const recoveryBusy = ref(false)
@@ -142,6 +143,7 @@ async function scanAndRecoverICloud() {
       otp_timeout: parseInt(form.value.otpTimeout, 10) || 180,
       want_2fa: recoveryWant2fa.value,
       want_codex_rt: recoveryWantCodexRt.value,
+      want_password: recoveryWantPassword.value,
       new_password: recoveryPassword.value.trim(),
       rotate_proxy: true,
     })
@@ -236,6 +238,7 @@ async function runRecovery() {
       otp_timeout: parseInt(form.value.otpTimeout, 10) || 180,
       want_2fa: recoveryWant2fa.value,
       want_codex_rt: recoveryWantCodexRt.value,
+      want_password: recoveryWantPassword.value,
       new_password: recoveryPassword.value.trim(),
       workflow_scope: recoveryScope.value,
     })
@@ -432,6 +435,12 @@ async function runRecovery() {
               >
                 <el-switch v-model="recoveryWantCodexRt" />
                 <span>同时获取 Codex RT（导入 SUB2API 必需）</span>
+              </div>
+              <div
+                style="display: flex; align-items: center; gap: 10px; margin-top: 10px"
+              >
+                <el-switch v-model="recoveryWantPassword" />
+                <span>设置账号密码（仅补 Codex RT 时可关闭）</span>
               </div>
             </el-form-item>
             <el-button
