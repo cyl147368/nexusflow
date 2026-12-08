@@ -841,6 +841,53 @@ def api_salvage_invalid_status():
     return {"ok": True, "task": salvage.status()}
 
 
+def _scan_sms_evidence(runs: list[dict]) -> dict:
+    verified: dict[str, list[str]] = {}
+    attempted: dict[str, list[str]] = {}
+    missing_logs = 0
+    for run in runs:
+        email = str(run.get("email") or "").strip().lower()
+        run_id = str(run.get("run_id") or "").strip()
+        log_path = Path(str(run.get("log_path") or ""))
+        if not email or not run_id or not log_path.is_file():
+            missing_logs += 1
+            continue
+        try:
+            text = log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            missing_logs += 1
+            continue
+        if (
+            "phone-otp/validate 通过" in text
+            or "add-phone 验证通过" in text
+        ):
+            verified.setdefault(email, []).append(run_id)
+        elif "[sms]" in text or "phone-otp" in text:
+            attempted.setdefault(email, []).append(run_id)
+    attempted_only = sorted(set(attempted) - set(verified))
+    return {
+        "verified_count": len(verified),
+        "attempted_only_count": len(attempted_only),
+        "verified": [
+            {"email": email, "run_ids": verified[email]}
+            for email in sorted(verified)
+        ],
+        "attempted_not_verified": [
+            {"email": email, "run_ids": attempted[email]}
+            for email in attempted_only
+        ],
+        "missing_logs": missing_logs,
+    }
+
+
+@app.get("/api/registered/sms_verification")
+def api_registered_sms_verification():
+    return {
+        "ok": True,
+        **_scan_sms_evidence(db.list_runs(limit=50000)),
+    }
+
+
 @app.get("/api/registered/{email}")
 def api_registered_one(email: str):
     row = db.get_registered(email)

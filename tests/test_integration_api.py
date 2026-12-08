@@ -2813,6 +2813,56 @@ class IntegrationApiTest(unittest.TestCase):
         self.assertTrue(flow._reserve_otp_delivery("first"))
         self.assertFalse(flow._reserve_otp_delivery("second"))
 
+    def test_sms_verification_evidence_separates_verified_and_attempted(self):
+        from webui.app import _scan_sms_evidence
+
+        verified_log = Path(self.temp.name) / "verified.log"
+        attempted_log = Path(self.temp.name) / "attempted.log"
+        verified_log.write_text(
+            "[sms] POST phone-otp/send 成功\n"
+            "[sms] phone-otp/validate 通过\n",
+            encoding="utf-8",
+        )
+        attempted_log.write_text(
+            "[sms] POST add-phone/send 成功\n",
+            encoding="utf-8",
+        )
+
+        result = _scan_sms_evidence([
+            {
+                "email": "verified@example.com",
+                "run_id": "run-verified",
+                "log_path": str(verified_log),
+            },
+            {
+                "email": "attempted@example.com",
+                "run_id": "run-attempted",
+                "log_path": str(attempted_log),
+            },
+            {
+                "email": "missing@example.com",
+                "run_id": "run-missing",
+                "log_path": str(Path(self.temp.name) / "missing.log"),
+            },
+        ])
+
+        self.assertEqual(result["verified_count"], 1)
+        self.assertEqual(result["attempted_only_count"], 1)
+        self.assertEqual(result["missing_logs"], 1)
+        self.assertEqual(
+            result["verified"],
+            [{"email": "verified@example.com", "run_ids": ["run-verified"]}],
+        )
+        self.assertEqual(
+            result["attempted_not_verified"],
+            [
+                {
+                    "email": "attempted@example.com",
+                    "run_ids": ["run-attempted"],
+                }
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
