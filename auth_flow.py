@@ -3278,12 +3278,29 @@ class AuthFlow:
                 next_url = self.create_account()
             referer = next_url or self._authorize_landing_url or referer
         logger.info("补设密码 reauth 落地: %s", referer[:180])
-        return self.set_or_reset_password(
-            email,
-            password,
-            has_existing_password=False,
-            referer=referer,
-        )
+        try:
+            return self.set_or_reset_password(
+                email,
+                password,
+                has_existing_password=False,
+                referer=referer,
+            )
+        except RuntimeError as exc:
+            if "password_already_set" not in str(exc).lower():
+                raise
+            # The re-auth flow has already authenticated with email OTP and
+            # TOTP and landed on reset-password/new-password. In that state the
+            # correct endpoint is password/reset with the same session; adding
+            # another email-OTP round commonly returns invalid_state.
+            logger.info(
+                "补设密码检测到已有密码，使用当前已认证会话直接重置"
+            )
+            return self.set_or_reset_password(
+                email,
+                password,
+                has_existing_password=True,
+                referer=referer,
+            )
 
     def send_otp(self, referer: str = "https://auth.openai.com/create-account/password"):
         if not self._reserve_otp_delivery("send_otp"):

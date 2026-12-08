@@ -2502,6 +2502,66 @@ class IntegrationApiTest(unittest.TestCase):
         )
         self.assertEqual(result["password_status"], "existing_unknown")
 
+    def test_password_reauth_retries_reset_endpoint_after_already_set(self):
+        from types import SimpleNamespace
+
+        from auth_flow import AuthFlow
+
+        class FakeResponse:
+            status_code = 200
+
+            @staticmethod
+            def raise_for_status():
+                return None
+
+            @staticmethod
+            def json():
+                return {
+                    "url": "https://auth.openai.com/oauth/authorize?state=test"
+                }
+
+        class FakeSession:
+            @staticmethod
+            def post(*args, **kwargs):
+                del args, kwargs
+                return FakeResponse()
+
+        flow = AuthFlow.__new__(AuthFlow)
+        flow.session = FakeSession()
+        flow.result = SimpleNamespace(
+            session_token="st",
+            access_token="at",
+            device_id="device",
+        )
+        flow._authorize_landing_url = (
+            "https://auth.openai.com/reset-password/new-password"
+        )
+        flow.get_csrf_token = lambda: "csrf"
+        flow._common_headers = lambda _referer: {}
+        flow._remember_oauth_params = lambda _url: None
+        flow._get_cookie_value_by_name = lambda *args, **kwargs: ""
+        flow.auth_oauth_init = lambda _url: "device"
+        flow._trace_http = lambda *args, **kwargs: None
+        with patch.object(
+            AuthFlow,
+            "set_or_reset_password",
+            side_effect=[
+                RuntimeError("400 password_already_set"),
+                {"ok": True, "mode": "reset"},
+            ],
+        ) as set_password:
+            result = flow.add_password_via_reauth(
+                "existing@example.com",
+                "qweasd123456",
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["mode"], "reset")
+        self.assertEqual(set_password.call_count, 2)
+        self.assertTrue(
+            set_password.call_args.kwargs["has_existing_password"]
+        )
+
     def test_recovery_stops_after_login_and_reset_fail_without_third_attempt(self):
         from webui import account_recovery
 
