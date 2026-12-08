@@ -3295,12 +3295,18 @@ class AuthFlow:
             logger.info(
                 "补设密码检测到已有密码，使用当前已认证会话直接重置"
             )
-            return self.set_or_reset_password(
-                email,
-                password,
-                has_existing_password=True,
-                referer=referer,
-            )
+            try:
+                return self.set_or_reset_password(
+                    email,
+                    password,
+                    has_existing_password=True,
+                    referer=referer,
+                )
+            except RuntimeError as reset_exc:
+                raise RuntimeError(
+                    "password_already_set; reset retry failed: "
+                    f"{reset_exc}"
+                ) from reset_exc
 
     def send_otp(self, referer: str = "https://auth.openai.com/create-account/password"):
         if not self._reserve_otp_delivery("send_otp"):
