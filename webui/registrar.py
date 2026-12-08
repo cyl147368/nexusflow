@@ -680,12 +680,25 @@ def _try_export_to_panels(run_id: str, cred: dict) -> None:
         except Exception:
             pass
 
+    def _persist_rotated_codex_rt(fresh: dict) -> None:
+        rotated = str(fresh.get("refresh_token") or "").strip()
+        if not rotated:
+            return
+        db.update_registered_tokens(
+            cred.get("email", ""),
+            cred.get("access_token", ""),
+            refresh_token=rotated,
+            method="dashboard_export_refresh",
+            id_token=str(fresh.get("id_token") or ""),
+        )
+
     try:
         results = exporter.run_exports(
             cred,
             cpa_cfg=cfg.get("cpa") if cpa_enabled else None,
             sub2api_cfg=cfg.get("sub2api") if sub2api_enabled else None,
             log_fn=_log,
+            on_refresh=_persist_rotated_codex_rt,
         )
     except Exception as e:
         _log(f"导出整体异常: {e}", "error")

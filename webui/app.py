@@ -1309,6 +1309,25 @@ def api_manual_export_to_panel(req: ManualExportReq):
     out = {"email": req.email, "cpa": None, "sub2api": None}
     targets = {t.strip().lower() for t in (req.targets or []) if t}
 
+    if targets:
+        try:
+            original_access_token = str(cred.get("access_token") or "")
+            export_cred, fresh = exporter.refresh_codex_credentials(cred)
+            if fresh.get("refresh_token"):
+                db.update_registered_tokens(
+                    req.email,
+                    original_access_token,
+                    refresh_token=str(fresh.get("refresh_token") or ""),
+                    id_token=str(fresh.get("id_token") or ""),
+                    method="manual_panel_export_refresh",
+                )
+            cred = export_cred
+        except Exception as exc:
+            for target in targets:
+                if target in {"cpa", "sub2api"}:
+                    out[target] = {"ok": False, "error": str(exc)}
+            return {"ok": True, **out}
+
     if "cpa" in targets:
         cpa_cfg = dict(cfg["cpa"])
         cpa_cfg["enabled"] = True  # 手动触发：强制启用

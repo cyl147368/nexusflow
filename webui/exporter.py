@@ -188,6 +188,27 @@ def refresh_codex_token(refresh_token: str, *, timeout: int = DEFAULT_TIMEOUT) -
     return data
 
 
+def refresh_codex_credentials(
+    cred: dict,
+    *,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> tuple[dict, dict]:
+    """Return export-ready Codex credentials and the raw refresh response.
+
+    The registration database intentionally keeps the web-session access token;
+    only the rotated Codex refresh token needs to be written back after export.
+    """
+    fresh = refresh_codex_token(cred.get("refresh_token", ""), timeout=timeout)
+    refreshed = {
+        **cred,
+        "access_token": fresh["access_token"],
+        "refresh_token": fresh.get("refresh_token") or cred.get("refresh_token", ""),
+        "id_token": fresh.get("id_token") or cred.get("id_token", ""),
+        "client_id": CODEX_CLIENT_ID,
+    }
+    return refreshed, fresh
+
+
 # ──────────────────────── CPA：生成 token JSON ────────────────────────
 
 
@@ -653,7 +674,8 @@ def test_sub2api(cfg: dict) -> dict:
 def run_exports(cred: dict, *,
                   cpa_cfg: Optional[dict] = None,
                   sub2api_cfg: Optional[dict] = None,
-                  log_fn: Optional[Callable[[str, str], None]] = None) -> dict:
+                  log_fn: Optional[Callable[[str, str], None]] = None,
+                  on_refresh: Optional[Callable[[dict], None]] = None) -> dict:
     """注册完成后的可选导出入口。
 
     步骤：
@@ -676,13 +698,16 @@ def run_exports(cred: dict, *,
     # ─ 关键：先用 refresh_token 换 Codex 风格 access_token ─
     try:
         log("[exporter] 用 refresh_token 换新的 Codex access_token...", "info")
-        fresh = refresh_codex_token(cred.get("refresh_token", ""))
-        cred = {
-            **cred,
-            "access_token":  fresh["access_token"],
-            "refresh_token": fresh.get("refresh_token") or cred.get("refresh_token"),
-            "id_token":      fresh.get("id_token") or cred.get("id_token", ""),
-        }
+        cred, fresh = refresh_codex_credentials(cred)
+        if on_refresh is not None:
+            try:
+                on_refresh(fresh)
+            except Exception as callback_error:
+                log(
+                    f"[exporter] Codex RT 回写数据库失败（不影响本次导出）: "
+                    f"{callback_error}",
+                    "warn",
+                )
         log(
             f"[exporter] ✅ Codex token 刷新成功 "
             f"(access_token len={len(fresh['access_token'])} "
