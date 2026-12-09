@@ -34,6 +34,19 @@ def _mail_wait_failure(message: str) -> bool:
     )
 
 
+def _terminal_account_failure(message: str) -> bool:
+    text = str(message or "").lower()
+    return any(
+        marker in text
+        for marker in (
+            "account_deactivated",
+            "account has been deleted or deactivated",
+            "account because it has been deleted or deactivated",
+            "username_not_found",
+        )
+    )
+
+
 def _recovery_env_overrides(
     otp_timeout: int,
     *,
@@ -326,10 +339,7 @@ def recover_account(
                     "服务端已有密码，旧密码无法从服务端取回"
                 )
                 return payload
-        if (
-            "username_not_found" in first_error.lower()
-            or _mail_wait_failure(first_error)
-        ):
+        if _terminal_account_failure(first_error) or _mail_wait_failure(first_error):
             raise
         emit_log(
             f"邮箱验证码登录未完成，尝试密码重置兜底: {first_error}"
@@ -426,9 +436,9 @@ def recover_account(
             )
         except Exception as exc:
             reset_error = f"密码重置失败: {exc}"
-            if "username_not_found" in str(exc).lower():
+            if _terminal_account_failure(str(exc)):
                 raise RecoveryError(
-                    f"该邮箱没有可找回的 OpenAI 账号: {reset_error}"
+                    f"该 OpenAI 账号已删除、停用或不存在: {reset_error}"
                 ) from exc
             if _mail_wait_failure(str(exc)):
                 emit_log(reset_error)

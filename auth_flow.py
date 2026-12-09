@@ -3750,6 +3750,18 @@ class AuthFlow:
         if resp.status_code != 200:
             body = (resp.text or "")
             logger.warning(f"verify_otp FULL body ({resp.status_code}): {body[:2000]}")
+            terminal_body = body.lower()
+            if (
+                "account_deactivated" in terminal_body
+                or "account has been deleted or deactivated" in terminal_body
+                or "account because it has been deleted or deactivated" in terminal_body
+            ):
+                # This account cannot be recovered. Handing it to the browser
+                # fallback only moves the same terminal server response to a
+                # different HTTP client and creates repeated OTP deliveries.
+                raise RuntimeError(
+                    f"OpenAI account_deactivated: {body[:260]}"
+                )
             if resp.status_code in (401, 403, 409) and self._recover_auth_with_browser(
                 self._oauth_auth_url,
                 self.result.email,
