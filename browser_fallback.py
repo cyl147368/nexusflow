@@ -203,6 +203,42 @@ def _visible_password_fields(page: Any) -> list[Any]:
     return []
 
 
+def _password_form_debug(page: Any) -> dict[str, Any]:
+    try:
+        return dict(page.evaluate(r"""
+        () => {
+          const visible = el => !!el && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+            && getComputedStyle(el).visibility !== 'hidden'
+            && getComputedStyle(el).display !== 'none';
+          return {
+            url: location.href,
+            passwords: [...document.querySelectorAll('input[type="password"]')]
+              .filter(visible)
+              .map(el => ({
+                name: el.getAttribute('name') || '',
+                id: el.id || '',
+                autocomplete: el.getAttribute('autocomplete') || '',
+                disabled: !!el.disabled,
+                valueLength: String(el.value || '').length
+              })),
+            buttons: [...document.querySelectorAll('button,input[type="submit"],[role="button"]')]
+              .filter(visible)
+              .map(el => ({
+                text: String(el.textContent || el.getAttribute('value') || '').trim().slice(0, 80),
+                type: el.getAttribute('type') || '',
+                disabled: !!el.disabled || String(el.getAttribute('aria-disabled') || '').toLowerCase() === 'true'
+              })).slice(0, 12),
+            errors: [...document.querySelectorAll('[role="alert"],[aria-live="assertive"],[aria-live="polite"],[class*="error"]')]
+              .filter(visible)
+              .map(el => String(el.textContent || '').replace(/\s+/g, ' ').trim())
+              .filter(Boolean).slice(0, 10)
+          };
+        }
+        """))
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 def _click_continue(page: Any) -> bool:
     for selector in ("button[type='submit']", 'button:has-text("Continue")'):
         try:
@@ -853,6 +889,8 @@ class BrowserFallback:
                 break
 
         final_url = str(getattr(page, "url", "") or "")
+        if password and "/reset-password/new-password" in final_url.lower():
+            logger.warning("新密码页状态: %s", _password_form_debug(page))
         try:
             title = str(page.title() or "")
         except Exception:
