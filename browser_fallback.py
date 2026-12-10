@@ -686,6 +686,7 @@ class BrowserFallback:
         otp_submitted = False
         resend_clicked = False
         otp_login_clicked = False
+        reset_via_page_api = False
         access_token = ""
 
         if seed_cookies:
@@ -802,6 +803,51 @@ class BrowserFallback:
                     and "/auth/" not in current_url
                 ):
                     break
+
+            if (
+                password
+                and password_submitted
+                and not reset_via_page_api
+                and "/reset-password/new-password" in str(page.url or "").lower()
+                and "password_already_set" in body
+            ):
+                try:
+                    reset_result = page.evaluate(
+                        r"""
+                        async password => {
+                          const response = await fetch(
+                            '/api/accounts/password/reset',
+                            {
+                              method: 'POST',
+                              credentials: 'include',
+                              headers: {'content-type': 'application/json'},
+                              body: JSON.stringify({password})
+                            }
+                          );
+                          return {
+                            status: response.status,
+                            text: (await response.text()).slice(0, 500)
+                          };
+                        }
+                        """,
+                        password,
+                    )
+                    reset_via_page_api = True
+                    logger.warning(
+                        "浏览器改用 password/reset 提交: status=%s body=%s",
+                        reset_result.get("status"),
+                        reset_result.get("text"),
+                    )
+                    if 200 <= int(reset_result.get("status") or 0) < 300:
+                        page.goto(
+                            "https://chatgpt.com/",
+                            wait_until="domcontentloaded",
+                            timeout=45000,
+                        )
+                        page.wait_for_timeout(1800)
+                        break
+                except Exception as exc:
+                    logger.warning("浏览器 password/reset 补提失败: %s", exc)
 
             if not email_submitted and email:
                 field = _visible_locator(page, _EMAIL_SELECTORS)
