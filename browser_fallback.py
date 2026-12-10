@@ -936,6 +936,43 @@ class BrowserFallback:
 
         final_url = str(getattr(page, "url", "") or "")
         if password and "/reset-password/new-password" in final_url.lower():
+            try:
+                reset_result = page.evaluate(
+                    r"""
+                    async password => {
+                      const response = await fetch(
+                        '/api/accounts/password/reset',
+                        {
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: {'content-type': 'application/json'},
+                          body: JSON.stringify({password})
+                        }
+                      );
+                      return {
+                        status: response.status,
+                        text: (await response.text()).slice(0, 500)
+                      };
+                    }
+                    """,
+                    password,
+                )
+                logger.warning(
+                    "浏览器最终 password/reset 尝试: status=%s body=%s",
+                    reset_result.get("status"),
+                    reset_result.get("text"),
+                )
+                if 200 <= int(reset_result.get("status") or 0) < 300:
+                    page.goto(
+                        "https://chatgpt.com/",
+                        wait_until="domcontentloaded",
+                        timeout=45000,
+                    )
+                    page.wait_for_timeout(1800)
+                    final_url = str(getattr(page, "url", "") or "")
+            except Exception as exc:
+                logger.warning("浏览器最终 password/reset 尝试失败: %s", exc)
+        if password and "/reset-password/new-password" in final_url.lower():
             logger.warning("新密码页状态: %s", _password_form_debug(page))
         try:
             title = str(page.title() or "")
