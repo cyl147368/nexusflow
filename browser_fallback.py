@@ -182,6 +182,27 @@ def _visible_locator(page: Any, selectors: tuple[str, ...]) -> Any:
     return None
 
 
+def _visible_password_fields(page: Any) -> list[Any]:
+    """Return every visible password input, including new-password + confirm."""
+    for selector in _PASSWORD_SELECTORS:
+        try:
+            locator = page.locator(selector)
+            count = locator.count()
+        except Exception:
+            continue
+        visible = []
+        for index in range(min(count, 4)):
+            field = locator.nth(index)
+            try:
+                if field.is_visible(timeout=350):
+                    visible.append(field)
+            except Exception:
+                continue
+        if visible:
+            return visible
+    return []
+
+
 def _click_continue(page: Any) -> bool:
     for selector in ("button[type='submit']", 'button:has-text("Continue")'):
         try:
@@ -762,8 +783,8 @@ class BrowserFallback:
                         logger.debug("浏览器填写邮箱失败: %s", exc)
 
             if password and not password_submitted:
-                field = _visible_locator(page, _PASSWORD_SELECTORS)
-                if field is not None:
+                fields = _visible_password_fields(page)
+                if fields:
                     if otp_provider is not None and not otp_login_clicked:
                         if _click_one_time_code(page):
                             otp_login_clicked = True
@@ -771,7 +792,8 @@ class BrowserFallback:
                             page.wait_for_timeout(1800)
                             continue
                     try:
-                        field.fill(password)
+                        for field in fields:
+                            field.fill(password)
                         if not _click_continue(page):
                             page.keyboard.press("Enter")
                         password_submitted = True
