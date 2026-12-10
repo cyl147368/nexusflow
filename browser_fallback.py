@@ -686,6 +686,8 @@ class BrowserFallback:
         otp_submitted = False
         resend_clicked = False
         otp_login_clicked = False
+        forgot_clicked = False
+        reset_clicked = False
         reset_via_page_api = False
         access_token = ""
 
@@ -875,6 +877,35 @@ class BrowserFallback:
                         continue
                     except Exception as exc:
                         logger.debug("浏览器填写邮箱失败: %s", exc)
+
+            if (
+                getattr(self, "forgot_password", False)
+                and not forgot_clicked
+                and "/log-in/password" in str(page.url or "").lower()
+            ):
+                try:
+                    locator = page.get_by_role(
+                        "link", name="Forgot password?", exact=False
+                    ).first
+                    if locator.is_visible(timeout=500):
+                        locator.click(timeout=5000)
+                        forgot_clicked = True
+                        logger.info("已点击忘记密码入口")
+                        page.wait_for_timeout(1800)
+                        continue
+                except Exception as exc:
+                    logger.debug("点击忘记密码失败: %s", exc)
+
+            if (
+                getattr(self, "forgot_password", False)
+                and not reset_clicked
+                and "/reset-password" in str(page.url or "").lower()
+            ):
+                if _click_continue(page):
+                    reset_clicked = True
+                    logger.info("已在重置密码页点击继续")
+                    page.wait_for_timeout(1800)
+                    continue
 
             if password and not password_submitted:
                 fields = _visible_password_fields(page)

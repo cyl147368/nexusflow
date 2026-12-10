@@ -5140,10 +5140,8 @@ class AuthFlow:
             browser_version=str(self._fingerprint.get("impersonate") or ""),
             timeout=max(120, int(timeout or 180) + 120),
         )
-        auth_url = (
-            "https://auth.openai.com/reset-password?"
-            + urlencode({"username": email})
-        )
+        auth_url = "https://chatgpt.com/auth/login_with?callback_path=/"
+        browser.forgot_password = True
         browser_result = browser.bootstrap(
             auth_url,
             email,
