@@ -314,6 +314,8 @@ def recover_account(
     emit_phase = phase or (lambda _name, _payload: None)
 
     try:
+        if options.get("force_password_reset"):
+            raise RecoveryError("force_password_reset")
         return _recover_account_login_first(
             account,
             options,
@@ -325,7 +327,10 @@ def recover_account(
         first_login_error = first_error
         if not bool(options.get("want_password", True)):
             raise
-        if "password_already_set" in first_error.lower():
+        if options.get("force_password_reset"):
+            emit_log("已选择强制重置密码，跳过现有密码快速路径")
+            first_error = first_login_error
+        elif "password_already_set" in first_error.lower():
             payload = dict(getattr(exc, "payload", {}) or {})
             if (
                 int(payload.get("access_token_len") or 0) > 0

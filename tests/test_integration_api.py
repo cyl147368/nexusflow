@@ -2121,6 +2121,7 @@ class IntegrationApiTest(unittest.TestCase):
                     "email": "recover@example.com",
                     "relay_url": "https://mail.example/recover",
                     "totp_secret": "JBSWY3DPEHPK3PXP",
+                    "force_password_reset": True,
                     "want_2fa": True,
                 },
             )
@@ -2130,6 +2131,7 @@ class IntegrationApiTest(unittest.TestCase):
         self.assertEqual(account["relay_url"], "https://mail.example/recover")
         self.assertEqual(account["totp_secret"], "JBSWY3DPEHPK3PXP")
         self.assertEqual(account["workflow_scope"], "legacy")
+        self.assertTrue(start.call_args.args[1]["force_password_reset"])
 
     def test_recovery_batch_deduplicates_and_accepts_manual_urls(self):
         with patch(
@@ -2154,12 +2156,14 @@ class IntegrationApiTest(unittest.TestCase):
                             "relay_url": "https://mail.example/two",
                         },
                     ],
+                    "force_password_reset": True,
                     "want_2fa": True,
                 },
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["batch_id"], "batch-run")
         items = start.call_args.args[0]
+        self.assertTrue(start.call_args.args[1]["force_password_reset"])
         self.assertEqual(
             items,
             [

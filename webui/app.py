@@ -183,6 +183,7 @@ class RecoveryReq(BaseModel):
     want_2fa: bool = True
     want_codex_rt: bool = False
     want_password: bool = True
+    force_password_reset: bool = False
     new_password: str = ""
     workflow_scope: str = "legacy"
 
@@ -201,6 +202,7 @@ class RecoveryBatchReq(BaseModel):
     want_2fa: bool = True
     want_codex_rt: bool = False
     want_password: bool = True
+    force_password_reset: bool = False
     new_password: str = "qweasd123456"
     workflow_scope: str = "legacy"
     cool_down_seconds: int = 10
@@ -556,6 +558,7 @@ def api_recovery_start(req: RecoveryReq):
         "want_2fa": req.want_2fa,
         "want_codex_rt": req.want_codex_rt,
         "want_password": req.want_password,
+        "force_password_reset": req.force_password_reset,
         "new_password": (req.new_password or "").strip(),
         "workflow_scope": scope,
     }
@@ -611,6 +614,7 @@ def api_recovery_batch_start(req: RecoveryBatchReq):
         "want_2fa": req.want_2fa,
         "want_codex_rt": req.want_codex_rt,
         "want_password": req.want_password,
+        "force_password_reset": req.force_password_reset,
         "new_password": (req.new_password or "").strip(),
         "workflow_scope": _workflow_scope(req.workflow_scope, "legacy"),
         "cool_down_seconds": max(5, int(req.cool_down_seconds or 10)),
