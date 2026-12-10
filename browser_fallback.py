@@ -849,6 +849,18 @@ class BrowserFallback:
                 except Exception as exc:
                     logger.warning("浏览器 password/reset 补提失败: %s", exc)
 
+            if (
+                not email_submitted
+                and email
+                and "/reset-password" in str(page.url or "").lower()
+                and _visible_locator(page, _EMAIL_SELECTORS) is None
+            ):
+                if _click_continue(page):
+                    email_submitted = True
+                    logger.info("重置密码页邮箱已预填，已点击继续")
+                    page.wait_for_timeout(1800)
+                    continue
+
             if not email_submitted and email:
                 field = _visible_locator(page, _EMAIL_SELECTORS)
                 if field is not None:
