@@ -160,8 +160,12 @@ def _recover_account_login_first(
         cfg,
         env_overrides=env_overrides,
         account_callback=lambda _email: {
-            "password": previous.get("password") or "",
-            "totp_secret": previous.get("totp_secret") or "",
+            "password": previous.get("password") or account.get("password") or "",
+            "totp_secret": (
+                previous.get("totp_secret")
+                or account.get("totp_secret")
+                or ""
+            ),
         },
     )
 
@@ -399,8 +403,12 @@ def recover_account(
                 want_codex_rt=want_codex_rt,
             ),
             account_callback=lambda _email: {
-                "password": previous.get("password") or "",
-                "totp_secret": previous.get("totp_secret") or "",
+                "password": previous.get("password") or account.get("password") or "",
+                "totp_secret": (
+                    previous.get("totp_secret")
+                    or account.get("totp_secret")
+                    or ""
+                ),
             },
         )
 

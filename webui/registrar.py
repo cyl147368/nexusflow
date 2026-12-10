@@ -925,6 +925,11 @@ def _do_recovery_batch(batch_id: str, log_file: Path, job: dict | None = None) -
                     "email": email,
                     "kind": "icloud_relay",
                     "relay_url": item.get("relay_url") or account.get("relay_url") or "",
+                    "totp_secret": (
+                        item.get("totp_secret")
+                        or account.get("totp_secret")
+                        or ""
+                    ),
                     "workflow_scope": (
                         account.get("workflow_scope")
                         or options.get("workflow_scope")

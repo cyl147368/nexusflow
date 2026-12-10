@@ -2120,6 +2120,7 @@ class IntegrationApiTest(unittest.TestCase):
                 json={
                     "email": "recover@example.com",
                     "relay_url": "https://mail.example/recover",
+                    "totp_secret": "JBSWY3DPEHPK3PXP",
                     "want_2fa": True,
                 },
             )
@@ -2127,6 +2128,7 @@ class IntegrationApiTest(unittest.TestCase):
         self.assertEqual(response.json()["run_id"], "recovery-run")
         account = start.call_args.args[0]
         self.assertEqual(account["relay_url"], "https://mail.example/recover")
+        self.assertEqual(account["totp_secret"], "JBSWY3DPEHPK3PXP")
         self.assertEqual(account["workflow_scope"], "legacy")
 
     def test_recovery_batch_deduplicates_and_accepts_manual_urls(self):
@@ -2141,6 +2143,7 @@ class IntegrationApiTest(unittest.TestCase):
                         {
                             "email": "one@example.com",
                             "relay_url": "https://mail.example/one",
+                            "totp_secret": "JBSWY3DPEHPK3PXP",
                         },
                         {
                             "email": "one@example.com",
@@ -2163,11 +2166,13 @@ class IntegrationApiTest(unittest.TestCase):
                 {
                     "email": "one@example.com",
                     "relay_url": "https://mail.example/one",
+                    "totp_secret": "JBSWY3DPEHPK3PXP",
                     "anonymous_id": "",
                 },
                 {
                     "email": "two@example.com",
                     "relay_url": "https://mail.example/two",
+                    "totp_secret": "",
                     "anonymous_id": "",
                 },
             ],

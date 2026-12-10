@@ -177,6 +177,7 @@ class RegisterReq(BaseModel):
 class RecoveryReq(BaseModel):
     email: str
     relay_url: str = ""
+    totp_secret: str = ""
     proxy: str = ""
     otp_timeout: int = 180
     want_2fa: bool = True
@@ -189,6 +190,7 @@ class RecoveryReq(BaseModel):
 class RecoveryBatchItem(BaseModel):
     email: str
     relay_url: str = ""
+    totp_secret: str = ""
     anonymous_id: str = ""
 
 
@@ -543,6 +545,7 @@ def api_recovery_start(req: RecoveryReq):
             "email": email,
             "kind": "icloud_relay",
             "relay_url": relay_url,
+            "totp_secret": (req.totp_secret or "").strip(),
             "workflow_scope": scope,
         }
     )
@@ -597,6 +600,7 @@ def api_recovery_batch_start(req: RecoveryBatchReq):
         items.append({
             "email": email,
             "relay_url": relay_url,
+            "totp_secret": (raw.totp_secret or "").strip(),
             "anonymous_id": (raw.anonymous_id or "").strip(),
         })
     if not items:
