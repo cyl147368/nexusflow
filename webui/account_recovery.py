@@ -208,13 +208,24 @@ def _recover_account_login_first(
                     new_password,
                     has_existing_password=True,
                 )
+            elif force_password_reset:
+                password_response = flow.reset_password_with_browser(
+                    mail,
+                    email,
+                    new_password,
+                    totp_secret=(
+                        account.get("totp_secret")
+                        or previous.get("totp_secret")
+                        or ""
+                    ),
+                    timeout=otp_timeout,
+                )
             else:
                 password_response = flow.add_password_via_reauth(
                     email,
                     new_password,
                     mail_provider=mail,
                     otp_timeout=otp_timeout,
-                    force_password_reset=force_password_reset,
                 )
             password_ok = True
             data["password"] = (

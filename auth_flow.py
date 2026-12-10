@@ -5107,6 +5107,68 @@ class AuthFlow:
             "status_code": reset.status_code,
         }
 
+    def reset_password_with_browser(
+        self,
+        mail_provider: MailProvider,
+        email: str,
+        new_password: str,
+        *,
+        totp_secret: str = "",
+        timeout: int = 180,
+    ) -> dict:
+        """Reset an existing password from a fresh Forgot Password page."""
+        email = (email or "").strip().lower()
+        new_password = (new_password or "").strip()
+        if not email or len(new_password) < 12:
+            raise RuntimeError("浏览器密码重置需要邮箱和至少 12 位的新密码")
+
+        otp_started_at = time.time()
+
+        def wait_otp() -> str:
+            return mail_provider.wait_for_otp(
+                email,
+                timeout=max(60, int(timeout or 180)),
+                issued_after=otp_started_at,
+            )
+
+        browser = BrowserFallback(
+            proxy=self.config.proxy,
+            user_agent=self._ua,
+            locale=str(self._fingerprint.get("lang") or "en-US"),
+            timezone=str(self._fingerprint.get("timezone") or ""),
+            screen=str(self._fingerprint.get("screen") or ""),
+            browser_version=str(self._fingerprint.get("impersonate") or ""),
+            timeout=max(120, int(timeout or 180) + 120),
+        )
+        auth_url = (
+            "https://auth.openai.com/reset-password?"
+            + urlencode({"username": email})
+        )
+        browser_result = browser.bootstrap(
+            auth_url,
+            email,
+            new_password,
+            otp_provider=wait_otp,
+            totp_provider=(
+                (lambda: _totp_now(totp_secret))
+                if totp_secret
+                else None
+            ),
+        )
+        final_url = str(browser_result.final_url or "")
+        if "/reset-password" in final_url.lower():
+            raise RuntimeError(f"浏览器仍停留在密码重置页: {final_url[:180]}")
+        self.result.email = email
+        self.result.password = new_password
+        return {
+            "ok": True,
+            "email": email,
+            "password": new_password,
+            "mode": "reset",
+            "browser_fallback": True,
+            "continue_url": final_url,
+        }
+
     def run_protocol_login(
         self,
         mail_provider: MailProvider,
