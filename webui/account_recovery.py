@@ -191,6 +191,7 @@ def _recover_account_login_first(
     errors: list[str] = []
     password_ok = False
     want_password = bool(options.get("want_password", True))
+    force_password_reset = bool(options.get("force_password_reset"))
     password_status = "not_requested"
     if want_password:
         new_password = str(options.get("new_password") or "").strip()
@@ -199,7 +200,13 @@ def _recover_account_login_first(
         emit_phase("resetting_password", {"email": email})
         emit_log("登录成功，正在设置新密码")
         try:
-            if existing_password:
+            if force_password_reset:
+                password_response = flow.set_or_reset_password(
+                    email,
+                    new_password,
+                    has_existing_password=True,
+                )
+            elif existing_password:
                 password_response = {"mode": "existing"}
             elif flow.password_login_required:
                 password_response = flow.set_or_reset_password(
@@ -215,9 +222,13 @@ def _recover_account_login_first(
                     otp_timeout=otp_timeout,
                 )
             password_ok = True
-            data["password"] = existing_password or new_password
+            data["password"] = (
+                new_password
+                if force_password_reset
+                else existing_password or new_password
+            )
             password_status = password_response.get("mode") or "reset"
-            if existing_password:
+            if existing_password and not force_password_reset:
                 emit_log("账号已有密码，跳过重复重置")
             emit_log(
                 "已重置账号密码"
@@ -314,8 +325,6 @@ def recover_account(
     emit_phase = phase or (lambda _name, _payload: None)
 
     try:
-        if options.get("force_password_reset"):
-            raise RecoveryError("force_password_reset")
         return _recover_account_login_first(
             account,
             options,
@@ -327,10 +336,7 @@ def recover_account(
         first_login_error = first_error
         if not bool(options.get("want_password", True)):
             raise
-        if options.get("force_password_reset"):
-            emit_log("已选择强制重置密码，跳过现有密码快速路径")
-            first_error = first_login_error
-        elif "password_already_set" in first_error.lower():
+        if "password_already_set" in first_error.lower():
             payload = dict(getattr(exc, "payload", {}) or {})
             if (
                 int(payload.get("access_token_len") or 0) > 0
