@@ -2117,6 +2117,8 @@ class AuthFlow:
         intent: str = "signup",
         reason: str = "",
         otp_code: str = "",
+        password: str = "",
+        totp_code: str = "",
     ) -> bool:
         """Run the browser key-step bridge once per configured budget."""
         if not self._env_flag("BROWSER_FALLBACK_ENABLED", "1"):
@@ -2139,6 +2141,7 @@ class AuthFlow:
             reason or "unknown",
         )
         otp_provider = (lambda: otp_code) if otp_code else None
+        totp_provider = (lambda: totp_code) if totp_code else None
         try:
             browser = BrowserFallback(
                 proxy=self.config.proxy,
@@ -2153,6 +2156,8 @@ class AuthFlow:
                 email,
                 cookies=self._export_protocol_cookies(),
                 otp_provider=otp_provider,
+                password=password,
+                totp_provider=totp_provider,
             )
             self._apply_browser_result(browser_result, intent=intent)
             device_id = browser_result.cookie_value("oai-did")
@@ -2165,11 +2170,30 @@ class AuthFlow:
             # with 409 invalid_state.
             if (reason or "").startswith("warmup"):
                 return bool(device_id or browser_result.cookies)
+            if password and "/reset-password/new-password" in auth_url.lower():
+                if "/reset-password/new-password" in browser_result.final_url.lower():
+                    logger.warning(
+                        "浏览器仍停留在新密码页面，未确认密码重置成功: %s",
+                        browser_result.final_url[:180],
+                    )
+                    return False
+                return bool(
+                    session_token
+                    or browser_result.access_token
+                    or browser_result.stage
+                    in {
+                        "callback",
+                        "chatgpt_home",
+                        "login_password",
+                        "email_otp_verification",
+                    }
+                )
             usable_stage = browser_result.stage in {
                 "callback",
                 "email_otp_verification",
                 "create_account_password",
                 "login_password",
+                "reset_password_new_password",
                 "about_you",
                 "add_phone",
                 "mfa_challenge",
@@ -3185,6 +3209,7 @@ class AuthFlow:
         *,
         mail_provider: Optional[MailProvider] = None,
         otp_timeout: int = 180,
+        force_password_reset: bool = False,
     ) -> dict:
         """Start ChatGPT's password re-auth flow and attach a password.
 
@@ -3278,6 +3303,21 @@ class AuthFlow:
                 next_url = self.create_account()
             referer = next_url or self._authorize_landing_url or referer
         logger.info("补设密码 reauth 落地: %s", referer[:180])
+        if force_password_reset and self._recover_auth_with_browser(
+            referer,
+            email,
+            intent="login",
+            reason="password_reset_browser",
+            password=password,
+        ):
+            self.result.email = email
+            self.result.password = password
+            return {
+                "ok": True,
+                "mode": "reset",
+                "continue_url": referer,
+                "browser_fallback": True,
+            }
         try:
             return self.set_or_reset_password(
                 email,

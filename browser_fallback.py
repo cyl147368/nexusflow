@@ -112,6 +112,8 @@ def classify_auth_stage(url: str) -> str:
         return "add_phone"
     if "/mfa-challenge" in value:
         return "mfa_challenge"
+    if "/reset-password/new-password" in value:
+        return "reset_password_new_password"
     if "chatgpt.com" in value:
         return "chatgpt_home"
     return "unknown"

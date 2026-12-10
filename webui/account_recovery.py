@@ -200,15 +200,9 @@ def _recover_account_login_first(
         emit_phase("resetting_password", {"email": email})
         emit_log("登录成功，正在设置新密码")
         try:
-            if force_password_reset:
-                password_response = flow.set_or_reset_password(
-                    email,
-                    new_password,
-                    has_existing_password=True,
-                )
-            elif existing_password:
+            if existing_password and not force_password_reset:
                 password_response = {"mode": "existing"}
-            elif flow.password_login_required:
+            elif flow.password_login_required and not force_password_reset:
                 password_response = flow.set_or_reset_password(
                     email,
                     new_password,
@@ -220,6 +214,7 @@ def _recover_account_login_first(
                     new_password,
                     mail_provider=mail,
                     otp_timeout=otp_timeout,
+                    force_password_reset=force_password_reset,
                 )
             password_ok = True
             data["password"] = (
